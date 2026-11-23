@@ -129,7 +129,7 @@ struct LocalCredentialsAccessTests {
     private func withAccess(
         _ access: SecurityScopedAccess,
         keychain: [String: LocalCredentials.KeychainItem] = [:],
-        securityTool: @escaping (String) -> Data? = { _ in nil },
+        securityTool: @escaping (String, String?) -> Data? = { _, _ in nil },
         _ body: () async throws -> Void
     ) async rethrows {
         let originalAccess = LocalCredentials.access
@@ -169,7 +169,7 @@ struct LocalCredentialsAccessTests {
         var toolServices: [String] = []
         let originalKeychain = LocalCredentials.readKeychainItem
         defer { LocalCredentials.readKeychainItem = originalKeychain }
-        try await withAccess(sandbox.access, securityTool: { service in
+        try await withAccess(sandbox.access, securityTool: { service, _ in
             toolServices.append(service)
             return json
         }) {
@@ -207,7 +207,7 @@ struct LocalCredentialsAccessTests {
     @Test func claudeRefreshRereadsRotatedTokenThroughTheSecurityTool() async throws {
         let sandbox = try Sandbox()
         let rotated = try claudeJSON(access: "new")
-        await withAccess(sandbox.access, securityTool: { _ in rotated }) {
+        await withAccess(sandbox.access, securityTool: { _, _ in rotated }) {
             // The CLI rotated the token: the re-read (no prompt) picks it up.
             let stale = Credential.oauth(accessToken: "old", accountID: nil, displayName: nil)
             guard case let .oauth(token, _, _) = await LocalCredentials.forceRefresh(.claude, after: stale) else {
@@ -407,6 +407,30 @@ struct LocalCredentialsAccessTests {
             "token": ["access_token": access, "refresh_token": refresh],
         ])
         return LocalCredentials.KeychainItem(data: data, account: "antigravity")
+    }
+
+    @Test func antigravityLoginIsReadThroughTheSecurityTool() async throws {
+        let sandbox = try Sandbox()
+        let item = try antigravityKeychainItem(access: "tool_access", refresh: "r")
+        var toolReads: [String] = []
+        let originalKeychain = LocalCredentials.readKeychainItem
+        defer { LocalCredentials.readKeychainItem = originalKeychain }
+        try await withAccess(sandbox.access, securityTool: { service, account in
+            toolReads.append("\(service)/\(account ?? "")")
+            return item.data
+        }) {
+            // The direct read must not run: it is what prompts after a rotation.
+            LocalCredentials.readKeychainItem = { _, _ in
+                Issue.record("direct Keychain read must not happen when the security tool succeeds")
+                return nil
+            }
+            guard case let .oauth(token, _, _) = try await LocalCredentials.credential(for: .antigravity) else {
+                Issue.record("expected an OAuth credential")
+                return
+            }
+            #expect(token == "tool_access")
+            #expect(toolReads == ["gemini/antigravity"])
+        }
     }
 
     @Test func antigravityResetCacheAndForceRefreshPickUpSwitchedAccount() async throws {

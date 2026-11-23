@@ -6,7 +6,7 @@ import Security
 /// returns 401 the caller asks `forceRefresh` to exchange the refresh token.
 ///
 /// Keychain items are read directly (the read prompts the user for access),
-/// except Claude Code's, which is read through `/usr/bin/security` — see
+/// except Claude Code's and Antigravity's, which are read through `/usr/bin/security` — see
 /// `readKeychainItemViaSecurityTool` for why. CLI files are read only inside
 /// folders the user granted through
 /// `SecurityScopedAccess`; without a grant the lookup throws
@@ -76,10 +76,11 @@ enum LocalCredentials {
     }
 
     /// Reads a generic-password item's secret through
-    /// `security find-generic-password -s <service> -w`, the way the Claude
-    /// Code CLI itself reads it. Nil when the tool fails or the item is missing.
+    /// `security find-generic-password -s <service> [-a <account>] -w`, the way
+    /// the Claude Code CLI and Go's `keyring` package (Antigravity) read it
+    /// themselves. Nil when the tool fails or the item is missing.
     ///
-    /// Why a subprocess: Claude Code rotates its token with
+    /// Why a subprocess: Claude Code and Antigravity rotate their tokens with
     /// `security add-generic-password -U`. Changing an item's data makes the
     /// Security framework re-create the item's storage group and reset its
     /// `partition_id` ACL to the writer's partition (`apple-tool:`), while the
@@ -91,10 +92,10 @@ enum LocalCredentials {
     /// through it never prompts. Verified from inside the App Sandbox.
     ///
     /// Replaced by tests so they never spawn the tool against the real Keychain.
-    static var readKeychainItemViaSecurityTool: (_ service: String) -> Data? = { service in
+    static var readKeychainItemViaSecurityTool: (_ service: String, _ account: String?) -> Data? = { service, account in
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        process.arguments = ["find-generic-password", "-s", service, "-w"]
+        process.arguments = ["find-generic-password", "-s", service] + (account.map { ["-a", $0] } ?? []) + ["-w"]
         let stdout = Pipe()
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
@@ -325,7 +326,7 @@ enum LocalCredentials {
         keychainLock.lock()
         defer { keychainLock.unlock() }
         if let cached = cachedClaudeKeychain { return cached }
-        guard let data = readKeychainItemViaSecurityTool(claudeKeychainService)
+        guard let data = readKeychainItemViaSecurityTool(claudeKeychainService, nil)
                 ?? keychainData(service: claudeKeychainService) else { return nil }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         cachedClaudeKeychain = json
@@ -466,11 +467,15 @@ enum LocalCredentials {
                       source: .antigravityKeychain, apiKey: nil, raw: raw)
     }
 
+    /// Read through the `security` tool first for the same reason as Claude's:
+    /// Go's `keyring` writes the item with `/usr/bin/security`, so every token
+    /// rotation drops this app's partition and a direct read would prompt again.
     private static func antigravityKeychainJSON() -> [String: Any]? {
         keychainLock.lock()
         defer { keychainLock.unlock() }
         if let cached = cachedAntigravityKeychain { return cached }
-        guard let data = keychainData(service: "gemini", account: "antigravity"),
+        guard let data = readKeychainItemViaSecurityTool("gemini", "antigravity")
+                ?? keychainData(service: "gemini", account: "antigravity"),
               let text = keychainString(data) else { return nil }
         let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
         cachedAntigravityKeychain = json
