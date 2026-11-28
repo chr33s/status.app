@@ -300,8 +300,13 @@ enum LocalCredentials {
         // Claude Code creds don't carry an email — surface the subscription
         // tier instead (e.g. "Claude Max", "Claude Team").
         let display = oauth["subscriptionType"].string.map { "Claude \($0.capitalized)" }
+        let accountID = oauth["organizationUuid"].string
+            ?? oauth["accountUuid"].string
+            ?? oauth["userId"].string
+            ?? root["organizationUuid"].string
+            ?? root["accountUuid"].string
         return Loaded(access: access, refresh: oauth["refreshToken"].string,
-                      accountID: nil, displayName: display,
+                      accountID: accountID, displayName: display,
                       source: source, apiKey: nil, raw: raw)
     }
 
@@ -456,14 +461,18 @@ enum LocalCredentials {
         if let refreshed, refreshed.refresh == refresh, refreshed.expiry > Date() {
             access = refreshed.access
         }
-        let email = (root["id_token"].string ?? token["id_token"].string).flatMap(emailFromIDToken(_:))
+        let idToken = root["id_token"].string ?? token["id_token"].string
+        let email = idToken.flatMap(emailFromIDToken(_:))
+        let accountID = token["account_id"].string
+            ?? root["account_id"].string
+            ?? idToken.flatMap(subjectFromJWT(_:))
         guard let access, !access.isEmpty else {
             // No access token but a refresh token: let the 401 path refresh it.
             guard refresh != nil else { return nil }
-            return Loaded(access: "", refresh: refresh, accountID: nil, displayName: email,
+            return Loaded(access: "", refresh: refresh, accountID: accountID, displayName: email,
                           source: .antigravityKeychain, apiKey: nil, raw: raw)
         }
-        return Loaded(access: access, refresh: refresh, accountID: nil, displayName: email,
+        return Loaded(access: access, refresh: refresh, accountID: accountID, displayName: email,
                       source: .antigravityKeychain, apiKey: nil, raw: raw)
     }
 
@@ -485,6 +494,17 @@ enum LocalCredentials {
     /// Decodes an OAuth `id_token` JWT and returns the `email` claim if present.
     /// Used to surface the signed-in account in the UI.
     private static func emailFromIDToken(_ token: String) -> String? {
+        jwtClaims(token)?["email"] as? String
+    }
+
+    /// Decodes a JWT and returns its stable, non-secret `sub` claim if present.
+    private static func subjectFromJWT(_ token: String) -> String? {
+        guard let sub = jwtClaims(token)?["sub"] as? String,
+              !sub.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return sub
+    }
+
+    private static func jwtClaims(_ token: String) -> [String: Any]? {
         let parts = token.split(separator: ".")
         guard parts.count >= 2 else { return nil }
         var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+")
@@ -493,7 +513,7 @@ enum LocalCredentials {
         guard let data = Data(base64Encoded: payload),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }
-        return json["email"] as? String
+        return json
     }
 
     // MARK: Grok CLI (xAI)
@@ -518,7 +538,7 @@ enum LocalCredentials {
                 return Loaded(
                     access: access,
                     refresh: json["refresh_token"].string,
-                    accountID: json["team_id"].string,
+                    accountID: json["team_id"].string ?? json["user_id"].string ?? subjectFromJWT(access),
                     displayName: json["email"].string,
                     source: .grokFile, apiKey: nil, raw: raw
                 )

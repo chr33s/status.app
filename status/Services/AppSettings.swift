@@ -13,6 +13,7 @@ final class AppSettings {
         static let showBadge = "showMenuBarBadge"
         static let telemetryAuto = "telemetryAutoConfigured"
         static let disabledProviders = "disabledProviders"
+        static let iCloudSync = "iCloudSyncEnabled"
     }
 
     var refreshMinutes: Int {
@@ -31,6 +32,10 @@ final class AppSettings {
             defaults.set(disabledProviders.map(\.rawValue).sorted(), forKey: Key.disabledProviders)
         }
     }
+    /// Per-installation opt-in. Off keeps the SwiftData store local. Credentials stay on this Mac.
+    var iCloudSyncEnabled: Bool {
+        didSet { defaults.set(iCloudSyncEnabled, forKey: Key.iCloudSync) }
+    }
 
     /// Bumped manually so views observing `launchAtLogin` re-render after a
     /// successful toggle (SMAppService has no publisher).
@@ -43,6 +48,7 @@ final class AppSettings {
         telemetryAutoConfigured = defaults.object(forKey: Key.telemetryAuto) as? Bool ?? false
         let rawDisabled = defaults.stringArray(forKey: Key.disabledProviders) ?? []
         disabledProviders = Set(rawDisabled.compactMap(Provider.init(rawValue:)))
+        iCloudSyncEnabled = defaults.bool(forKey: Key.iCloudSync)
     }
 
     // MARK: Enabled providers

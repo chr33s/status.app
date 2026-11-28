@@ -96,6 +96,7 @@ struct ClaudeProvider: UsageProviding {
 
         var snapshot = UsageSnapshot()
         snapshot.planName = displayName ?? (isAPIKey ? "Anthropic API" : "Claude Code")
+        snapshot.accountID = result.header("anthropic-organization-id")?.trimmingCharacters(in: .whitespacesAndNewlines)
         snapshot.sections = Self.sections(from: result, now: now())
         // Exhausted subscriptions return 429 with the same quota headers.
         // Keep those meters, but propagate all other HTTP failures.
@@ -188,6 +189,8 @@ struct ClaudeProvider: UsageProviding {
         }
         guard let status = result.header("anthropic-ratelimit-unified-overage-status") else { return nil }
         let leading = status == "rejected" ? "Disabled" : "Enabled"
-        return UsageSection(title: "Extra Usage", fraction: nil, leading: leading, trailing: nil)
+        var section = UsageSection(title: "Extra Usage", fraction: nil, leading: leading, trailing: nil)
+        section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
+        return section
     }
 }

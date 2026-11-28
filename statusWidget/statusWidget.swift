@@ -24,33 +24,24 @@ struct QuotaTimelineProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuotaEntry>) -> Void) {
-        let entry = QuotaEntry(date: Date(), payload: SharedUsage.read())
+        let now = Date()
+        let payload = SharedUsage.read()
+        var entries = [QuotaEntry(date: now, payload: payload)]
         // The app pokes WidgetCenter after every refresh; this is only a
         // fallback re-read in case a poke is missed (e.g. app quit).
-        let next = entry.date.addingTimeInterval(15 * 60)
-        completion(Timeline(entries: [entry], policy: .after(next)))
-    }
-}
-
-extension SharedUsagePayload {
-    /// Fabricated meters for the widget gallery and placeholder redaction.
-    static let placeholder = SharedUsagePayload(
-        updatedAt: Date(),
-        providers: [
-            .init(provider: .codex, snapshot: demo(session: 0.35, weekly: 0.55), needsAttention: false),
-            .init(provider: .claude, snapshot: demo(session: 0.62, weekly: 0.40), needsAttention: false),
-            .init(provider: .antigravity, snapshot: demo(session: 0.12, weekly: 0.30), needsAttention: false),
-            .init(provider: .copilot, snapshot: demo(session: 0.80, weekly: 0.65), needsAttention: false),
-        ]
-    )
-
-    private static func demo(session: Double, weekly: Double) -> UsageSnapshot {
-        var snapshot = UsageSnapshot()
-        snapshot.sections = [
-            UsageSection(title: "Session", fraction: session, leading: Format.percentUsed(session)),
-            UsageSection(title: "Weekly", fraction: weekly, leading: Format.percentUsed(weekly)),
-        ]
-        return snapshot
+        let next = now.addingTimeInterval(15 * 60)
+        if let payload {
+            let reset = payload.providers
+                .flatMap { $0.meters ?? [] }
+                .compactMap(\.resetAt)
+                .filter { $0 > now }
+                .min()
+            if let reset, reset < next {
+                entries.append(QuotaEntry(date: reset, payload: payload))
+            }
+        }
+        entries.append(QuotaEntry(date: next, payload: payload))
+        completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
 
@@ -65,9 +56,13 @@ struct QuotaGridView: View {
     var body: some View {
         Group {
             if let payload = entry.payload, !payload.providers.isEmpty {
-                grid(payload.providers)
+                VStack(spacing: 4) {
+                    grid(payload.providers, at: entry.date)
+                        .frame(maxHeight: .infinity)
+                    provenance(payload.providers, at: entry.date)
+                }
             } else {
-                Text("Open status from the menu bar to load usage.")
+                Text("Open Status in the menu bar to publish usage. This widget shows the last reading and does not collect usage while the app is not running.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -76,7 +71,33 @@ struct QuotaGridView: View {
         .widgetURL(URL(string: "status://open"))
     }
 
-    private func grid(_ providers: [SharedProviderUsage]) -> some View {
+    /// Source, age, and a locally formatted reset. The dates in the payload are absolute.
+    @ViewBuilder
+    private func provenance(_ providers: [SharedProviderUsage], at now: Date) -> some View {
+        let newest = providers.newestObserved()
+        let reset = providers
+            .flatMap { $0.meters ?? [] }
+            .compactMap(\.resetAt)
+            .filter { $0 > now }
+            .min()
+        VStack(spacing: 1) {
+            if let newest {
+                Text(newest.provenanceLine(at: now))
+            }
+            if family == .systemMedium {
+                if let reset {
+                    Text(Format.resetCountdown(to: reset, now: now))
+                }
+                Text("Last published · not live while Status isn't running")
+            }
+        }
+        .font(.system(size: 9))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private func grid(_ providers: [SharedProviderUsage], at now: Date) -> some View {
         // 2×2 on small; medium grows to a second row of 4 when needed.
         let rows = family == .systemMedium ? (providers.count > columns ? 2 : 1) : 2
         let slots = columns * rows
@@ -87,7 +108,7 @@ struct QuotaGridView: View {
             spacing: 10
         ) {
             ForEach(shown) { usage in
-                QuotaRing(usage: usage)
+                QuotaRing(usage: usage, now: now)
             }
             // Dimmed empty slots keep the grid shape, like the Batteries widget.
             ForEach(0..<max(0, slots - shown.count), id: \.self) { _ in
@@ -102,45 +123,30 @@ struct QuotaGridView: View {
 /// single meter (or none) fall back to one ring.
 struct QuotaRing: View {
     let usage: SharedProviderUsage
+    var now: Date = Date()
 
-    /// First weekly meter — the outer ring.
-    private var weekly: Double? {
-        fraction { $0.localizedCaseInsensitiveContains("week") }
-    }
-
-    /// First non-weekly meter (Session, Rate limit, …) — the inner ring.
-    private var session: Double? {
-        fraction { !$0.localizedCaseInsensitiveContains("week") }
-    }
-
-    private func fraction(where titleMatches: (String) -> Bool) -> Double? {
-        usage.snapshot?.sections
-            .first { titleMatches($0.title) && $0.fraction != nil }?
-            .fraction
-            .map { min(max($0, 0), 1) }
+    private var isIncompatible: Bool {
+        usage.freshness == .incompatible
     }
 
     var body: some View {
         ZStack {
-            Group {
-                if let session, let weekly {
-                    Ring(fraction: weekly, lineWidth: 6)
-                    Ring(fraction: session, lineWidth: 3.5)
-                        .padding(9)
-                } else {
-                    Ring(fraction: weekly ?? session ?? 0, lineWidth: 6)
-                }
-            }
+            QuotaRingStack(
+                weekly: isIncompatible ? nil : usage.weeklyFraction,
+                session: isIncompatible ? nil : usage.sessionFraction
+            )
             // Same 6pt stroke inset 3pt as `EmptySlot`, i.e. the old gauge size.
             .padding(3)
-            .foregroundStyle(usage.needsAttention ? Color.orange : usage.provider.accentColor)
+            .foregroundStyle(ringColor)
 
-            if usage.needsAttention {
+            if isIncompatible {
+                Image(systemName: "arrow.up.circle")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            } else if usage.needsAttention {
                 Image(systemName: "exclamationmark")
                     .font(.system(size: 12, weight: .semibold))
             } else {
-                // Same template brand glyph the menu's tab strip uses; the
-                // imagesets are symlinked into this target's asset catalog.
                 Image(usage.provider.assetIcon)
                     .resizable()
                     .scaledToFit()
@@ -153,31 +159,34 @@ struct QuotaRing: View {
         .accessibilityValue(accessibilityValue)
     }
 
-    private var accessibilityValue: String {
-        if usage.needsAttention { return "Needs re-authentication" }
-        var parts: [String] = []
-        if let session { parts.append("session \(Int((session * 100).rounded())) percent used") }
-        if let weekly { parts.append("weekly \(Int((weekly * 100).rounded())) percent used") }
-        return parts.isEmpty ? "No usage data" : parts.joined(separator: ", ")
+    private var ringColor: Color {
+        if isIncompatible { return .secondary }
+        return usage.needsAttention ? Color.orange : usage.provider.accentColor
     }
-}
 
-/// A capacity ring: dimmed full-circle track under a solid fill arc that
-/// starts at 12 o'clock. Both derive their colour from the foreground style.
-private struct Ring: View {
-    let fraction: Double
-    let lineWidth: CGFloat
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(.quaternary, lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+    private var accessibilityValue: String {
+        if isIncompatible {
+            var parts = ["Saved by a newer version of Status"]
+            if let origin = usage.originLabel { parts.append("From \(origin)") }
+            return parts.joined(separator: ", ")
         }
-        .padding(lineWidth / 2)
+        var parts: [String] = []
+        if let origin = usage.originLabel { parts.append("From \(origin)") }
+        if let observed = usage.observedAt { parts.append(Format.updated(observed, now: now)) }
+        if usage.windowEnded(at: now) {
+            parts.append("Window ended")
+        }
+        if let reset = usage.meters?.compactMap(\.resetAt).filter({ $0 > now }).min() {
+            parts.append(Format.resetCountdown(to: reset, now: now))
+        }
+        if usage.needsAttention { parts.append("Needs re-authentication") }
+        if let session = usage.sessionFraction {
+            parts.append("session \(Int((session * 100).rounded())) percent used")
+        }
+        if let weekly = usage.weeklyFraction {
+            parts.append("weekly \(Int((weekly * 100).rounded())) percent used")
+        }
+        return parts.isEmpty ? "No usage data" : parts.joined(separator: ", ")
     }
 }
 
@@ -198,7 +207,7 @@ struct StatusQuotaWidget: Widget {
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("AI Quotas")
-        .description("Usage rings for your AI subscriptions.")
+        .description("Last published quota readings. The menu-bar app collects usage; this widget does not collect it while that app is not running.")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }

@@ -10,8 +10,22 @@ subscription usage at a glance for:
 - **Grok** — xAI
 
 **No API keys.** Every provider reuses the login of its existing CLI (Claude
-Code, Codex, Antigravity, GitHub). Nothing is entered by hand and nothing leaves your
-Mac except requests to each provider's own API.
+Code, Codex, Antigravity, GitHub). Nothing is entered by hand. Quota requests
+go only to each provider's own API.
+
+Optional iCloud sync is off until you turn it on for this Mac. When it is on,
+Status copies sanitized quota observations and source metadata (meter values,
+absolute reset times, and which Mac observed them) through your private iCloud
+database (`iCloud.dev.chr33s.status`). Access tokens, refresh tokens, API keys,
+folder grants, and launch-at-login stay on the Mac. A local save is not a
+promise that every device has the reading. The menu-bar widget shows the last
+reading the app published and does not collect usage while the app is not running.
+
+The **statusIOS** app is a read-only iPhone and iPad companion. It imports the
+same private observations and writes a snapshot into the phone's App Group
+(`group.dev.chr33s.status`). The iOS widget reads that snapshot only. It does
+not sign in to providers, and it does not share the Mac's `usage.json`. It
+shows the latest imported reading and how old that observation is.
 
 ## Features
 
@@ -38,7 +52,10 @@ Mac except requests to each provider's own API.
 
 - Xcode 16 or later (the project uses Xcode 16's file-system-synchronized
   groups, `objectVersion = 77`).
-- Built against the latest macOS SDK; deployment target **macOS 26.0+**.
+- Built against the latest macOS SDK; deployment target **macOS 27.0+**.
+- The iOS app and widget use the **statusIOS** scheme and require **iOS 27.0+**.
+  A device build also needs the App Group `group.dev.chr33s.status`, push, and
+  the `iCloud.dev.chr33s.status` container on that App ID.
 
 ## Build & run
 

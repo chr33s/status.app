@@ -159,24 +159,32 @@ struct CodexProvider: UsageProviding {
             } else {
                 leading = "No credits"
             }
-            list.append(UsageSection(
+            var section = UsageSection(
                 title: "Credits",
                 fraction: nil,
                 leading: leading,
                 trailing: credits["overage_limit_reached"].bool == true ? "Limit reached" : nil
-            ))
+            )
+            section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
+            section.remaining = balance > 0 ? balance : nil
+            section.unit = "count"
+            list.append(section)
         }
 
         let control = json["spend_control"]
         if control.value != nil {
             let limit = control["individual_limit"].double
             let reached = control["reached"].bool == true
-            list.append(UsageSection(
+            var section = UsageSection(
                 title: "Spend Limit",
                 fraction: reached ? 1 : nil,
                 leading: limit.map { String(format: "%g limit", $0) } ?? (reached ? "Limit set" : "Not set"),
                 trailing: reached ? "Reached" : nil
-            ))
+            )
+            section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
+            section.limit = limit
+            section.unit = "currency"
+            list.append(section)
         }
         return list
     }

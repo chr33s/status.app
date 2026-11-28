@@ -332,6 +332,16 @@ struct GeneralSettingsView: View {
             }
 
             Section {
+                Toggle("Sync quota readings with iCloud", isOn: $settings.iCloudSyncEnabled)
+                Text(store.syncStatusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Sync is off until you turn it on here. It copies sanitized quota readings and which Mac observed them through your private iCloud database. Tokens, folder access, and launch-at-login stay on this Mac. Turning sync off leaves readings already in iCloud in place and applies the next time Status opens.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Button("Refresh now") { Task { await store.refreshAll(resetCache: true) } }
                 if let last = store.lastRefresh {
                     Text(Format.updated(last))

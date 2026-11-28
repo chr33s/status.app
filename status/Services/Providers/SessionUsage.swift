@@ -57,10 +57,12 @@ enum SessionUsage {
             leading: Format.percentUsed(fraction),
             trailing: nil
         )
-        if let date = resetDate(from: json["reset_at"].string, now: now)
-            ?? json["reset_after_seconds"].double.map({ now.addingTimeInterval($0) }) {
-            section.trailing = Format.resetCountdown(to: date, now: now)
+        let resetAt = resetDate(from: json["reset_at"].string, now: now)
+            ?? json["reset_after_seconds"].double.map({ now.addingTimeInterval($0) })
+        if let resetAt {
+            section.trailing = Format.resetCountdown(to: resetAt, now: now)
         }
+        stamp(&section, resetAt: resetAt, windowID: seconds.map { String($0) })
         return section
     }
 
@@ -76,9 +78,11 @@ enum SessionUsage {
             leading: Format.percentUsed(fraction),
             trailing: nil
         )
-        if let date = resetDate(from: reset, now: now) {
-            section.trailing = Format.resetCountdown(to: date, now: now)
+        let resetAt = resetDate(from: reset, now: now)
+        if let resetAt {
+            section.trailing = Format.resetCountdown(to: resetAt, now: now)
         }
+        stamp(&section, resetAt: resetAt, used: used, remaining: remaining, limit: limit)
         return section
     }
 
@@ -113,9 +117,30 @@ enum SessionUsage {
             leading: Format.percentUsed(fraction),
             trailing: nil
         )
-        if let date = resetDate(from: reset, now: now) {
-            section.trailing = Format.resetCountdown(to: date, now: now)
+        let resetAt = resetDate(from: reset, now: now)
+        if let resetAt {
+            section.trailing = Format.resetCountdown(to: resetAt, now: now)
         }
+        stamp(&section, resetAt: resetAt)
         return section
+    }
+
+    private static func stamp(
+        _ section: inout UsageSection,
+        resetAt: Date?,
+        windowID: String? = nil,
+        used: Double? = nil,
+        remaining: Double? = nil,
+        limit: Double? = nil
+    ) {
+        section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
+        section.resetAt = resetAt
+        section.windowID = windowID
+        section.used = used
+        section.remaining = remaining
+        section.limit = limit
+        if section.fraction != nil {
+            section.unit = section.unit ?? "fraction"
+        }
     }
 }

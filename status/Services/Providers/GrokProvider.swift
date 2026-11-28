@@ -134,7 +134,10 @@ struct GrokProvider: UsageProviding {
             )
             if let end = SessionUsage.resetDate(from: period["end"].string, now: now) {
                 weekly.trailing = Format.resetCountdown(to: end, now: now)
+                weekly.resetAt = end
             }
+            weekly.meterID = QuotaMeterIdentity.semanticID(forTitle: weekly.title)
+            weekly.unit = "fraction"
             sections.append(weekly)
         }
 
@@ -154,12 +157,17 @@ struct GrokProvider: UsageProviding {
             fraction = nil
             leading = "Disabled"
         }
-        sections.append(UsageSection(
+        var extra = UsageSection(
             title: "Extra Usage",
             fraction: fraction,
             leading: leading,
             trailing: nil
-        ))
+        )
+        extra.meterID = QuotaMeterIdentity.semanticID(forTitle: extra.title)
+        extra.used = spend
+        extra.limit = cap > 0 ? cap : nil
+        extra.unit = cap > 0 ? "currency" : nil
+        sections.append(extra)
         return sections
     }
 

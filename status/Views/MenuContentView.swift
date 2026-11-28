@@ -44,7 +44,7 @@ struct MenuContentView: View {
                 ScrollView {
                     ProviderDetailView(
                         provider: store.selected,
-                        state: store.state(for: store.selected)
+                        presentation: store.presentation(for: store.selected)
                     )
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { detailHeight = $0 }
                 }

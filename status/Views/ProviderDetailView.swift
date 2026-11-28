@@ -3,7 +3,9 @@ import SwiftUI
 /// The scrolling detail panel for the selected provider: header, meters, cost.
 struct ProviderDetailView: View {
     let provider: Provider
-    let state: LoadState
+    var presentation: ProviderPresentation
+
+    private var state: LoadState { presentation.localFetchState }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -21,7 +23,7 @@ struct ProviderDetailView: View {
                 ProgressView().controlSize(.small)
             case .needsReauth(let message, let stale):
                 reauthPrompt(subtitle: "Session expired", message: message)
-                if let stale {
+                if presentation.readings.isEmpty, let stale {
                     staleUsage(stale)
                 }
             case .failed(let message, let stale):
@@ -30,17 +32,114 @@ struct ProviderDetailView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let stale {
+                if presentation.readings.isEmpty, let stale {
                     staleUsage(stale)
                 }
             case .loaded(let snapshot):
-                loaded(snapshot)
+                if presentation.readings.isEmpty {
+                    loaded(snapshot)
+                } else {
+                    loadedHeader(snapshot: snapshot)
+                }
+            }
+
+            if let failure = presentation.persistenceFailure {
+                Text(failure)
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            storedReadings
+
+            if presentation.syncStatus != SyncAvailability.off.statusText {
+                Text(presentation.syncStatus)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             TelemetrySection(provider: provider)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
+    }
+
+    // MARK: Stored readings
+
+    /// Readings from this Mac's store, including ones collected on another device.
+    /// Local sign-in state above does not remove them.
+    @ViewBuilder
+    private var storedReadings: some View {
+        let multiple = presentation.readings.count > 1
+        ForEach(Array(presentation.readings.enumerated()), id: \.element.id) { index, reading in
+            if index > 0 {
+                Divider()
+            }
+            if reading.freshness == .incompatible {
+                Text("A reading from \(reading.originLabel ?? "another device") was saved by a newer version of Status and can't be shown.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let snapshot = reading.usageSnapshot(now: Date()) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(originLine(reading, includeAccount: multiple))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if reading.freshness == .expiredWindow || reading.freshness == .needsRefresh {
+                        Text("Quota window expired — needs refresh")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                    if let note = snapshot.note, !note.isEmpty {
+                        Text(note)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(snapshot.sections) { section in
+                        SectionView(section: section, tint: provider.accentColor)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func loadedHeader(snapshot: UsageSnapshot) -> some View {
+        let primary = presentation.readings.first
+        if presentation.persistenceFailure != nil {
+            header(plan: snapshot.planName, subtitle: "Fetched on this Mac — showing last saved reading")
+        } else if let localID = presentation.localInstallationID,
+                  primary?.observation?.originInstallationID == localID {
+            header(plan: snapshot.planName, subtitle: "Updated from this Mac")
+        } else if let origin = primary?.originLabel {
+            header(plan: primary?.observation?.payload.planName ?? snapshot.planName, subtitle: "Latest reading from \(origin)")
+        } else {
+            header(plan: primary?.observation?.payload.planName ?? snapshot.planName, subtitle: "Showing latest reading")
+        }
+    }
+
+    private func originLine(_ reading: ProjectedScope, includeAccount: Bool) -> String {
+        var parts: [String] = []
+        parts.append(reading.originLabel.map { "From \($0)" } ?? "Saved reading")
+        if includeAccount, let account = accountCaption(for: reading) {
+            parts.append(account)
+        }
+        if let observed = reading.observedAt {
+            parts.append(Format.updated(observed))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func accountCaption(for reading: ProjectedScope) -> String? {
+        let key = reading.accountScopeKey
+        if key.hasPrefix("acct:") {
+            return SharedProviderUsage.formattedAccountID(String(key.dropFirst(5)))
+        }
+        if key.hasPrefix("unresolved:") {
+            return "One Mac"
+        }
+        return nil
     }
 
     // MARK: States

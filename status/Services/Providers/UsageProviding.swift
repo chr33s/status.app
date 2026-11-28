@@ -12,6 +12,16 @@ enum Credential: Sendable {
     case oauth(accessToken: String, accountID: String?, displayName: String?)
     /// A local API key found in a CLI's config or environment (e.g. OpenAI, Claude, xAI).
     case apiKey(String)
+
+    /// Stable account identifier, when the credential has one. Secrets are not included.
+    var accountID: String? {
+        switch self {
+        case let .oauth(_, accountID, _):
+            return accountID
+        case .apiKey:
+            return nil
+        }
+    }
 }
 
 /// Inputs required to fetch usage for one provider.

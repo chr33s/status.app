@@ -82,6 +82,7 @@ struct AntigravityProvider: UsageProviding {
         // Both quota endpoints are project-scoped: without `project` they answer
         // 403 "You do not have a valid license" even for a valid, licensed login.
         let project = load?.json["cloudaicompanionProject"].string.flatMap { $0.isEmpty ? nil : $0 }
+        snapshot.accountID = project
         let quotaBody: [String: Any] = project.map { ["project": $0] } ?? [:]
 
         let summaries = try await callEveryBase(Self.summaryPath, token: token, userAgent: "antigravity", body: quotaBody)
@@ -231,7 +232,11 @@ struct AntigravityProvider: UsageProviding {
         var section = UsageSection(title: title, fraction: used, leading: Format.percentUsed(used), trailing: nil)
         if let date = SessionUsage.resetDate(from: reset, now: now) {
             section.trailing = Format.resetCountdown(to: date, now: now)
+            section.resetAt = date
         }
+        section.meterID = QuotaMeterIdentity.semanticID(forTitle: title)
+        section.remaining = remaining
+        section.unit = "fraction"
         return section
     }
 

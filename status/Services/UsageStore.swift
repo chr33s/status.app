@@ -1,6 +1,9 @@
 import Foundation
+import os
 import SwiftUI
 import WidgetKit
+
+private let log = Logger(subsystem: "app.status", category: "store")
 
 /// Owns per-provider load state, the selected tab, and the refresh schedule.
 ///
@@ -24,17 +27,50 @@ final class UsageStore {
     @ObservationIgnored private var refreshTasks: [Provider: Task<Void, Never>] = [:]
     @ObservationIgnored private let loadCredential: (Provider) async throws -> Credential?
     @ObservationIgnored private let fetchUsage: (Provider, Credential) async throws -> UsageSnapshot
+    @ObservationIgnored let repository: QuotaRepository?
+    /// Projection selected from the local store. Independent of `states`.
+    private(set) var projectedScopes: [ProjectedScope] = []
+    /// Account scope captured for the credential a request actually used.
+    @ObservationIgnored private var activeScopes: [Provider: AccountScope] = [:]
+    /// Per-provider durable save failures. Local fetch state is left unchanged.
+    private(set) var persistenceFailures: [Provider: String] = [:]
+    /// Any active persistence failure across providers.
+    var persistenceFailure: String? { persistenceFailures.values.first }
+    /// Non-nil when opening the local quota store failed at launch.
+    private(set) var storeOpenError: String?
+    /// Observed sync availability from the repository.
+    private(set) var syncAvailability: SyncAvailability = .off
 
     init(
         settings: AppSettings = .shared,
         loadCredential: @escaping (Provider) async throws -> Credential? = { try await LocalCredentials.credential(for: $0) },
         fetchUsage: @escaping (Provider, Credential) async throws -> UsageSnapshot = {
             try await ProviderFactory.make($0).fetch(ProviderRequest(credential: $1))
-        }
+        },
+        repository: QuotaRepository? = nil
     ) {
         self.settings = settings
         self.loadCredential = loadCredential
         self.fetchUsage = fetchUsage
+        var createdRepository = false
+        if let repository {
+            self.repository = repository
+        } else if !Self.isRunningUnitTests {
+            do {
+                self.repository = try QuotaRepository(
+                    storeURL: QuotaRepository.productionURL(),
+                    syncEnabled: settings.iCloudSyncEnabled,
+                    publishOnInit: false
+                )
+                createdRepository = true
+            } catch {
+                log.error("quota store open failed: \(error.localizedDescription, privacy: .public)")
+                self.storeOpenError = error.localizedDescription
+                self.repository = nil
+            }
+        } else {
+            self.repository = nil
+        }
         // Seed as loading without touching the Keychain/disk on the main thread;
         // the first refresh resolves real state asynchronously.
         for provider in Provider.allCases where settings.isEnabled(provider) {
@@ -43,10 +79,78 @@ final class UsageStore {
         if !settings.isEnabled(selected), let first = settings.enabledProviders.first {
             selected = first
         }
+        wireRepository()
+        if createdRepository {
+            publishToWidgets()
+        }
+    }
+
+    private static var isRunningUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    private func wireRepository() {
+        guard let repository else { return }
+        // Copy the current projection directly. The callback below captures self
+        // weakly, and a weak reference is nil until this initializer returns, so
+        // a synchronous publish during init cannot assign through that callback.
+        projectedScopes = repository.projectedScopes
+        syncAvailability = repository.availability
+        repository.onProjected = { [weak self] scopes in
+            guard let self else { return nil }
+            self.projectedScopes = scopes
+            self.syncAvailability = repository.availability
+            return self.makeWidgetPayload(from: scopes)
+        }
+        repository.onAvailabilityChanged = { [weak self] availability in
+            self?.syncAvailability = availability
+        }
     }
 
     func state(for provider: Provider) -> LoadState {
         states[provider] ?? .notConfigured
+    }
+
+    /// Local authorization and the stored reading are separate. A missing credential
+    /// does not remove a reading already in the store.
+    func presentation(for provider: Provider) -> ProviderPresentation {
+        ProviderPresentation(
+            localFetchState: state(for: provider),
+            readings: readings(for: provider),
+            persistenceFailure: persistenceFailures[provider],
+            syncStatus: syncStatusText,
+            localInstallationID: repository?.installationID
+        )
+    }
+
+    /// All projected scopes for `provider`, with this Mac's active account first when configured.
+    func readings(for provider: Provider) -> [ProjectedScope] {
+        let matches = projectedScopes.filter { $0.providerID == provider.rawValue }
+        guard let active = activeScopes[provider], state(for: provider).isConfigured else {
+            return matches
+        }
+        let local = matches.filter { $0.accountScopeKey == active.key }
+        let others = matches.filter { $0.accountScopeKey != active.key }
+        return local + others
+    }
+
+    var syncStatusText: String {
+        if let repository {
+            if settings.iCloudSyncEnabled != repository.syncEnabled {
+                return settings.iCloudSyncEnabled
+                    ? "iCloud sync will turn on the next time Status opens"
+                    : "iCloud sync will turn off the next time Status opens"
+            }
+            return syncAvailability.statusText
+        }
+        if storeOpenError != nil {
+            return "Local quota store unavailable — showing live readings only"
+        }
+        return SyncAvailability.off.statusText
+    }
+
+    func handleICloudAccountChange() async {
+        await repository?.handleICloudAccountChange()
     }
 
     // MARK: Enabled providers
@@ -105,6 +209,10 @@ final class UsageStore {
     /// show the Keychain consent dialog), so it renders whatever the app last
     /// published.
     private func publishToWidgets() {
+        if repository != nil {
+            repository?.publishCurrent()
+            return
+        }
         let providers = enabledProviders.compactMap { provider -> SharedProviderUsage? in
             let state = state(for: provider)
             guard state.isConfigured else { return nil }
@@ -116,6 +224,54 @@ final class UsageStore {
         }
         SharedUsage.write(SharedUsagePayload(updatedAt: Date(), providers: providers))
         WidgetCenter.shared.reloadTimelines(ofKind: SharedUsage.widgetKind)
+    }
+
+    private func makeWidgetPayload(from scopes: [ProjectedScope]) -> SharedUsagePayload {
+        let enabled = enabledProviders
+        let localInstallID = repository?.installationID
+        var payload = SharedUsagePayload.fromProjection(
+            scopes,
+            enabledProviderIDs: enabled.map(\.rawValue),
+            needsAttention: { scope in
+                guard scope.freshness != .incompatible,
+                      let provider = Provider(rawValue: scope.providerID) else { return false }
+                let localError: Bool
+                switch self.state(for: provider) {
+                case .needsReauth, .failed: localError = true
+                default: localError = false
+                }
+                guard localError else { return false }
+                let isFromThisMac = localInstallID != nil
+                    && scope.observation?.originInstallationID == localInstallID
+                return isFromThisMac || scope.freshness == .expiredWindow || scope.observation == nil
+            },
+            now: Date()
+        )
+        let represented = Set(payload.providers.map(\.provider))
+        let missingAttention = enabled.compactMap { provider -> SharedProviderUsage? in
+            guard !represented.contains(provider) else { return nil }
+            let localState = state(for: provider)
+            switch localState {
+            case .needsReauth, .failed:
+                return SharedProviderUsage(
+                    provider: provider,
+                    snapshot: localState.snapshot,
+                    needsAttention: true
+                )
+            default:
+                return nil
+            }
+        }
+        if !missingAttention.isEmpty {
+            let order = Dictionary(uniqueKeysWithValues: Provider.allCases.enumerated().map { ($1, $0) })
+            payload.providers = (payload.providers + missingAttention).sorted { lhs, rhs in
+                let left = order[lhs.provider] ?? Int.max
+                let right = order[rhs.provider] ?? Int.max
+                if left != right { return left < right }
+                return lhs.id < rhs.id
+            }
+        }
+        return payload
     }
 
     /// The first time any provider is signed in, switch to it if the current
@@ -175,13 +331,42 @@ final class UsageStore {
         }
         states[provider] = .loading
 
+        let scope = AccountScope.capture(
+            providerID: provider.rawValue,
+            accountID: credential.accountID,
+            installationID: repository?.installationID ?? "local"
+        )
+        activeScopes[provider] = scope
+
         do {
-            states[provider] = .loaded(try await fetchUsage(provider, credential))
+            let snapshot = try await fetchUsage(provider, credential)
+            let resolvedScope = AccountScope.capture(
+                providerID: provider.rawValue,
+                accountID: credential.accountID ?? snapshot.accountID,
+                installationID: repository?.installationID ?? "local"
+            )
+            activeScopes[provider] = resolvedScope
+            states[provider] = .loaded(snapshot)
+            persist(snapshot, provider: provider, scope: resolvedScope)
         } catch let error as ProviderError where error.isUnauthorized {
             // Token expired/invalid: try one forced refresh + retry, else prompt re-auth.
             if let refreshed = await LocalCredentials.forceRefresh(provider, after: credential) {
+                let refreshedScope = AccountScope.capture(
+                    providerID: provider.rawValue,
+                    accountID: refreshed.accountID,
+                    installationID: repository?.installationID ?? "local"
+                )
+                activeScopes[provider] = refreshedScope
                 do {
-                    states[provider] = .loaded(try await fetchUsage(provider, refreshed))
+                    let snapshot = try await fetchUsage(provider, refreshed)
+                    let resolvedScope = AccountScope.capture(
+                        providerID: provider.rawValue,
+                        accountID: refreshed.accountID ?? snapshot.accountID,
+                        installationID: repository?.installationID ?? "local"
+                    )
+                    activeScopes[provider] = resolvedScope
+                    states[provider] = .loaded(snapshot)
+                    persist(snapshot, provider: provider, scope: resolvedScope)
                 } catch let retry as ProviderError where retry.isUnauthorized {
                     states[provider] = .needsReauth(reauthMessage(provider), stale: lastSnapshot)
                 } catch {
@@ -192,6 +377,18 @@ final class UsageStore {
             }
         } catch {
             states[provider] = .failed(error.localizedDescription, stale: lastSnapshot)
+        }
+    }
+
+    /// Saves under the scope captured for the credential this response was fetched with.
+    private func persist(_ snapshot: UsageSnapshot, provider: Provider, scope: AccountScope) {
+        guard let repository else { return }
+        do {
+            let value = try repository.makeObservation(provider: provider, scope: scope, snapshot: snapshot)
+            try repository.save(value)
+            persistenceFailures[provider] = nil
+        } catch {
+            persistenceFailures[provider] = "Couldn't save the latest reading on this Mac."
         }
     }
 
@@ -234,7 +431,20 @@ final class UsageStore {
     }
 
     /// Peak meter fill across configured providers, for the optional badge.
+    /// With a store, this follows the projection so a saved reading survives a missing login.
     var peakFraction: Double? {
-        enabledProviders.compactMap { states[$0]?.snapshot?.peakFraction }.max()
+        if repository != nil {
+            let enabled = Set(enabledProviders.map(\.rawValue))
+            return projectedScopes.filter { enabled.contains($0.providerID) }.compactMap(\.peakFraction).max()
+        }
+        return enabledProviders.compactMap { states[$0]?.snapshot?.peakFraction }.max()
     }
+}
+
+struct ProviderPresentation: Sendable {
+    var localFetchState: LoadState
+    var readings: [ProjectedScope]
+    var persistenceFailure: String?
+    var syncStatus: String
+    var localInstallationID: String? = nil
 }
