@@ -1,1 +1,0 @@
-../../statusWidget/Shared/QuotaRing.swift

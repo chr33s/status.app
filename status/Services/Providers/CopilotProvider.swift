@@ -91,7 +91,7 @@ struct CopilotProvider: UsageProviding {
         // `unlimited: true` plans get a friendlier row with no meter.
         if bucket["unlimited"].value as? Bool == true {
             var section = UsageSection(title: title, fraction: nil, leading: "Unlimited", trailing: nil)
-            section.meterID = QuotaMeterIdentity.semanticID(forTitle: title)
+            section.meterID = UsageSection.semanticID(forTitle: title)
             return section
         }
         guard let entitlement = bucket["entitlement"].double, entitlement > 0,
@@ -107,10 +107,7 @@ struct CopilotProvider: UsageProviding {
             section.trailing = Format.resetCountdown(to: reset, now: now)
             section.resetAt = reset
         }
-        section.meterID = QuotaMeterIdentity.semanticID(forTitle: title)
-        section.remaining = remaining
-        section.limit = entitlement
-        section.unit = "fraction"
+        section.meterID = UsageSection.semanticID(forTitle: title)
         return section
     }
 

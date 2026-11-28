@@ -1,46 +1,9 @@
 import SwiftUI
 import WidgetKit
 
-/// Reads the snapshot Status writes on this iPhone. It does not fetch providers or open CloudKit.
-struct IOSQuotaEntry: TimelineEntry {
-    let date: Date
-    let payload: SharedUsagePayload?
-}
-
-struct IOSQuotaTimelineProvider: TimelineProvider {
-    func placeholder(in context: Context) -> IOSQuotaEntry {
-        IOSQuotaEntry(date: Date(), payload: .placeholder)
-    }
-
-    func getSnapshot(in context: Context, completion: @escaping (IOSQuotaEntry) -> Void) {
-        let stored = SharedUsage.read()
-        let payload = stored ?? (context.isPreview ? .placeholder : nil)
-        completion(IOSQuotaEntry(date: Date(), payload: payload))
-    }
-
-    func getTimeline(in context: Context, completion: @escaping (Timeline<IOSQuotaEntry>) -> Void) {
-        let now = Date()
-        let payload = SharedUsage.read()
-        var entries = [IOSQuotaEntry(date: now, payload: payload)]
-        let followUp = now.addingTimeInterval(15 * 60)
-        if let payload {
-            let reset = payload.providers
-                .flatMap { $0.meters ?? [] }
-                .compactMap(\.resetAt)
-                .filter { $0 > now }
-                .min()
-            if let reset, reset < followUp {
-                entries.append(IOSQuotaEntry(date: reset, payload: payload))
-            }
-        }
-        entries.append(IOSQuotaEntry(date: followUp, payload: payload))
-        completion(Timeline(entries: entries, policy: .atEnd))
-    }
-}
-
 struct StatusIOSQuotaWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: SharedUsage.widgetKind, provider: IOSQuotaTimelineProvider()) { entry in
+        StaticConfiguration(kind: SharedUsage.widgetKind, provider: QuotaTimelineProvider()) { entry in
             IOSQuotaWidgetView(entry: entry)
         }
         .configurationDisplayName("AI Quotas")
@@ -57,7 +20,7 @@ struct StatusIOSQuotaWidget: Widget {
 
 struct IOSQuotaWidgetView: View {
     @Environment(\.widgetFamily) private var family
-    var entry: IOSQuotaEntry
+    var entry: QuotaEntry
 
     var body: some View {
         content
@@ -333,17 +296,17 @@ struct IOSQuotaWidgetView: View {
 #Preview(as: .systemSmall) {
     StatusIOSQuotaWidget()
 } timeline: {
-    IOSQuotaEntry(date: .now, payload: .placeholder)
+    QuotaEntry(date: .now, payload: .placeholder)
 }
 
 #Preview(as: .systemMedium) {
     StatusIOSQuotaWidget()
 } timeline: {
-    IOSQuotaEntry(date: .now, payload: .placeholder)
+    QuotaEntry(date: .now, payload: .placeholder)
 }
 
 #Preview(as: .accessoryRectangular) {
     StatusIOSQuotaWidget()
 } timeline: {
-    IOSQuotaEntry(date: .now, payload: .placeholder)
+    QuotaEntry(date: .now, payload: .placeholder)
 }

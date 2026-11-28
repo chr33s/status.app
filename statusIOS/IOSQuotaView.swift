@@ -95,14 +95,8 @@ private struct ScopeRow: View {
     }
 
     private var accountLabel: String {
-        let key = scope.accountScopeKey
-        if key.hasPrefix("acct:") {
-            return SharedProviderUsage.formattedAccountID(String(key.dropFirst(5))) ?? "Account"
-        }
-        if key.hasPrefix("unresolved:") {
-            return "Unresolved on one Mac"
-        }
-        return key.isEmpty ? "Account" : key
+        SharedProviderUsage.accountCaption(for: scope.accountScopeKey, unresolvedLabel: "Unresolved on one Mac")
+            ?? (scope.accountScopeKey.isEmpty ? "Account" : scope.accountScopeKey)
     }
 
     private var provenance: String {

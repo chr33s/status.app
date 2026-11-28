@@ -165,9 +165,7 @@ struct CodexProvider: UsageProviding {
                 leading: leading,
                 trailing: credits["overage_limit_reached"].bool == true ? "Limit reached" : nil
             )
-            section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
-            section.remaining = balance > 0 ? balance : nil
-            section.unit = "count"
+            section.meterID = UsageSection.semanticID(forTitle: section.title)
             list.append(section)
         }
 
@@ -181,9 +179,7 @@ struct CodexProvider: UsageProviding {
                 leading: limit.map { String(format: "%g limit", $0) } ?? (reached ? "Limit set" : "Not set"),
                 trailing: reached ? "Reached" : nil
             )
-            section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
-            section.limit = limit
-            section.unit = "currency"
+            section.meterID = UsageSection.semanticID(forTitle: section.title)
             list.append(section)
         }
         return list

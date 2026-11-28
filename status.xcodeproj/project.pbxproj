@@ -144,6 +144,21 @@
 			path = statusIOSWidget;
 			sourceTree = "<group>";
 		};
+		5A0000000000000000000001 /* Core */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared/Core;
+			sourceTree = "<group>";
+		};
+		5A0000000000000000000002 /* Sync */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared/Sync;
+			sourceTree = "<group>";
+		};
+		5A0000000000000000000003 /* Widget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared/Widget;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -191,6 +206,9 @@
 			isa = PBXGroup;
 			children = (
 				DD5D17E1306122CB00EB70BA /* statusWidgetExtension.entitlements */,
+				5A0000000000000000000001 /* Core */,
+				5A0000000000000000000002 /* Sync */,
+				5A0000000000000000000003 /* Widget */,
 				1A000000000000000000000F /* status */,
 				DD5D17CF306121B500EB70BA /* statusWidget */,
 				A1000000000000000000000F /* statusIOS */,
@@ -241,6 +259,8 @@
 			);
 			fileSystemSynchronizedGroups = (
 				1A000000000000000000000F /* status */,
+				5A0000000000000000000001 /* Core */,
+				5A0000000000000000000002 /* Sync */,
 			);
 			name = status;
 			productName = status;
@@ -282,6 +302,8 @@
 			);
 			fileSystemSynchronizedGroups = (
 				DD5D17CF306121B500EB70BA /* statusWidget */,
+				5A0000000000000000000001 /* Core */,
+				5A0000000000000000000003 /* Widget */,
 			);
 			name = statusWidgetExtension;
 			packageProductDependencies = (
@@ -306,6 +328,8 @@
 			);
 			fileSystemSynchronizedGroups = (
 				A1000000000000000000000F /* statusIOS */,
+				5A0000000000000000000001 /* Core */,
+				5A0000000000000000000002 /* Sync */,
 			);
 			name = statusIOS;
 			productName = statusIOS;
@@ -326,6 +350,8 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B1000000000000000000000F /* statusIOSWidget */,
+				5A0000000000000000000001 /* Core */,
+				5A0000000000000000000003 /* Widget */,
 			);
 			name = statusIOSWidget;
 			productName = statusIOSWidget;

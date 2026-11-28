@@ -62,16 +62,13 @@ struct QuotaSyncTests {
             planName: plan,
             note: nil,
             meters: [
-                QuotaMeterValue(
-                    id: meterID,
+                UsageSection(
                     title: "Weekly",
                     fraction: fraction,
-                    used: nil,
-                    remaining: nil,
-                    limit: nil,
-                    unit: "fraction",
-                    resetAt: resetAt,
-                    windowID: resetAt == nil ? nil : "window"
+                    leading: "",
+                    trailing: nil,
+                    meterID: meterID,
+                    resetAt: resetAt
                 ),
             ]
         )
@@ -93,7 +90,7 @@ struct QuotaSyncTests {
     }
 
     private func fraction(of scope: ProjectedScope) -> Double? {
-        scope.observation?.payload.meters.first?.fraction
+        scope.payload?.meters.first?.fraction
     }
 
     @Test func reopeningStoreWithoutCredentialsProjectsTheSameReading() async throws {
@@ -116,7 +113,7 @@ struct QuotaSyncTests {
         let again = try #require(reopened.projectedScopes.first)
         #expect(again == saved)
         #expect(again.observedAt == observed)
-        #expect(again.observation?.payload.meters.first?.resetAt == reset)
+        #expect(again.payload?.meters.first?.resetAt == reset)
     }
 
     @Test func failedSaveKeepsPreviousProjectionAndReportsPersistenceSeparately() async throws {
@@ -261,7 +258,7 @@ struct QuotaSyncTests {
         let selected = try #require(projected.first)
         #expect(fraction(of: selected) == 0.2)
         #expect(selected.observedAt == newer)
-        #expect(selected.observation?.originSequence == 5)
+        #expect(selected.originSequence == 5)
     }
 
     @Test func farFutureObservedAtDoesNotBecomeTheSelectedMeter() throws {
@@ -323,9 +320,9 @@ struct QuotaSyncTests {
             resetAt: now.addingTimeInterval(-60)
         )
         let selected = try #require(QuotaProjection.project([expired], now: now).first)
-        #expect(selected.freshness == .expiredWindow || selected.freshness == .needsRefresh)
+        #expect(selected.freshness == .expiredWindow)
         #expect(fraction(of: selected) == 0.42)
-        #expect(selected.observation?.payload.meters.contains { $0.fraction == 0 } != true)
+        #expect(selected.payload?.meters.contains { $0.fraction == 0 } != true)
     }
 
     @Test func unsupportedPayloadVersionIsCompatibilityNotEmptySuccess() throws {
@@ -338,7 +335,7 @@ struct QuotaSyncTests {
         )
         let selected = try #require(QuotaProjection.project([future], now: now).first)
         #expect(selected.freshness == .incompatible)
-        #expect(selected.observation == nil)
+        #expect(selected.payload == nil)
         #expect(selected.incompatibleVersion == 99)
         #expect(selected.freshness != .current)
     }
@@ -445,7 +442,7 @@ struct QuotaSyncTests {
         let provider = try #require(payload.providers.first { $0.provider == .codex })
         #expect(provider.originLabel == "Mac Studio")
         #expect(provider.observedAt == observed)
-        #expect(provider.meters?.first?.resetAt == reset)
+        #expect(provider.sections.first?.resetAt == reset)
         #expect(provider.snapshot?.fetchedAt == observed)
         #expect(payload.updatedAt != observed)
         let age = Format.updated(provider.observedAt ?? .distantPast, now: observed.addingTimeInterval(120))
@@ -455,7 +452,7 @@ struct QuotaSyncTests {
         )?.appendingPathComponent("usage.json"),
            let data = try? Data(contentsOf: url),
            let decoded = try? SharedUsage.decoder().decode(SharedUsagePayload.self, from: data) {
-            #expect(decoded.providers.contains { $0.observedAt == observed && $0.meters?.first?.resetAt == reset })
+            #expect(decoded.providers.contains { $0.observedAt == observed && $0.sections.first?.resetAt == reset })
         }
     }
 
@@ -597,7 +594,7 @@ struct QuotaSyncTests {
     }
 
     private func projectedIDs(_ repository: QuotaRepository) -> Set<UUID> {
-        Set(repository.projectedScopes.compactMap { $0.observation?.observationID })
+        Set(repository.projectedScopes.compactMap(\.observationID))
     }
 
     @Test func syncOffUsesLocalConfigurationAndUnavailableStaysHonest() throws {
@@ -743,18 +740,17 @@ struct QuotaSyncTests {
         let projected = QuotaProjection.project([validEarlier, skewedLater], now: now)
         let selected = try #require(projected.first)
         #expect(fraction(of: selected) == 0.33)
-        #expect(selected.observation?.originSequence == 1)
+        #expect(selected.originSequence == 1)
     }
 
     @Test func auxiliaryMetersAreNotMisclassifiedAsSessionInWidget() {
         let grok = SharedProviderUsage(
             provider: .grok,
-            snapshot: nil,
-            needsAttention: false,
-            meters: [
-                SharedMeter(id: "weekly", title: "Weekly", fraction: 0.42, resetAt: nil),
-                SharedMeter(id: "extra-usage", title: "Extra Usage", fraction: nil, resetAt: nil),
-            ]
+            snapshot: UsageSnapshot(sections: [
+                UsageSection(title: "Weekly", fraction: 0.42, leading: "42% used", meterID: "weekly"),
+                UsageSection(title: "Extra Usage", fraction: nil, leading: "Disabled", meterID: "extra-usage"),
+            ]),
+            needsAttention: false
         )
         #expect(grok.weeklyFraction == 0.42)
         #expect(grok.sessionFraction == nil)
@@ -762,13 +758,12 @@ struct QuotaSyncTests {
 
         let codexWeeklyOnly = SharedProviderUsage(
             provider: .codex,
-            snapshot: nil,
-            needsAttention: false,
-            meters: [
-                SharedMeter(id: "weekly", title: "Weekly", fraction: 0.15, resetAt: nil),
-                SharedMeter(id: "credits", title: "Credits", fraction: nil, resetAt: nil),
-                SharedMeter(id: "spend-limit", title: "Spend Limit", fraction: 1.0, resetAt: nil),
-            ]
+            snapshot: UsageSnapshot(sections: [
+                UsageSection(title: "Weekly", fraction: 0.15, leading: "15% used", meterID: "weekly"),
+                UsageSection(title: "Credits", fraction: nil, leading: "No credits", meterID: "credits"),
+                UsageSection(title: "Spend Limit", fraction: 1.0, leading: "Limit set", meterID: "spend-limit"),
+            ]),
+            needsAttention: false
         )
         #expect(codexWeeklyOnly.weeklyFraction == 0.15)
         #expect(codexWeeklyOnly.sessionFraction == nil)
@@ -834,27 +829,21 @@ struct QuotaSyncTests {
             planName: "Claude Max",
             note: nil,
             meters: [
-                QuotaMeterValue(
-                    id: "session",
+                UsageSection(
                     title: "Session",
                     fraction: 0.85,
-                    used: nil,
-                    remaining: nil,
-                    limit: nil,
-                    unit: "fraction",
-                    resetAt: now.addingTimeInterval(-300),
-                    windowID: "5h"
+                    leading: "",
+                    trailing: nil,
+                    meterID: "session",
+                    resetAt: now.addingTimeInterval(-300)
                 ),
-                QuotaMeterValue(
-                    id: "weekly",
+                UsageSection(
                     title: "Weekly",
                     fraction: 0.30,
-                    used: nil,
-                    remaining: nil,
-                    limit: nil,
-                    unit: "fraction",
-                    resetAt: now.addingTimeInterval(4 * 86_400),
-                    windowID: "7d"
+                    leading: "",
+                    trailing: nil,
+                    meterID: "weekly",
+                    resetAt: now.addingTimeInterval(4 * 86_400)
                 ),
             ]
         )
@@ -886,6 +875,45 @@ struct QuotaSyncTests {
         )
         let provider = try #require(shared.providers.first)
         #expect(provider.windowEnded(at: now) == true)
+    }
+
+    @Test func legacyV1QuotaMeterValuePayloadDecodesCleanly() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let json = """
+        {
+          "version": 1,
+          "planName": "Pro",
+          "meters": [
+            {
+              "id": "weekly",
+              "title": "Weekly",
+              "fraction": 0.42,
+              "unit": "fraction",
+              "resetAt": "2027-01-15T12:00:00Z"
+            },
+            {
+              "id": "credits",
+              "title": "Credits",
+              "leading": "No credits",
+              "status": "Limit reached",
+              "unit": "count"
+            }
+          ]
+        }
+        """
+        let decoded = QuotaPayloadCodec.decode(Data(json.utf8), declaredVersion: 1)
+        guard case let .success(payload) = decoded else {
+            Issue.record("Expected legacy v1 payload to decode, got \(decoded)")
+            return
+        }
+        #expect(payload.planName == "Pro")
+        #expect(payload.meters.count == 2)
+        #expect(payload.meters[0].meterID == "weekly")
+        #expect(payload.meters[0].displayLeading == "42% used")
+        #expect(payload.meters[0].resetAt != nil)
+        #expect(payload.meters[1].meterID == "credits")
+        #expect(payload.meters[1].displayLeading == "No credits")
+        #expect(payload.meters[1].trailingText(at: now) == "Limit reached")
     }
 
     @Test func newerUnsupportedPayloadSupersedesOlderV1Reading() throws {

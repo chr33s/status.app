@@ -85,7 +85,7 @@ struct ProviderDetailView: View {
                     Text(originLine(reading, includeAccount: multiple))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if reading.freshness == .expiredWindow || reading.freshness == .needsRefresh {
+                    if reading.freshness == .expiredWindow {
                         Text("Quota window expired — needs refresh")
                             .font(.footnote)
                             .foregroundStyle(.orange)
@@ -110,36 +110,25 @@ struct ProviderDetailView: View {
         if presentation.persistenceFailure != nil {
             header(plan: snapshot.planName, subtitle: "Fetched on this Mac — showing last saved reading")
         } else if let localID = presentation.localInstallationID,
-                  primary?.observation?.originInstallationID == localID {
+                  primary?.originInstallationID == localID {
             header(plan: snapshot.planName, subtitle: "Updated from this Mac")
         } else if let origin = primary?.originLabel {
-            header(plan: primary?.observation?.payload.planName ?? snapshot.planName, subtitle: "Latest reading from \(origin)")
+            header(plan: primary?.payload?.planName ?? snapshot.planName, subtitle: "Latest reading from \(origin)")
         } else {
-            header(plan: primary?.observation?.payload.planName ?? snapshot.planName, subtitle: "Showing latest reading")
+            header(plan: primary?.payload?.planName ?? snapshot.planName, subtitle: "Showing latest reading")
         }
     }
 
     private func originLine(_ reading: ProjectedScope, includeAccount: Bool) -> String {
         var parts: [String] = []
         parts.append(reading.originLabel.map { "From \($0)" } ?? "Saved reading")
-        if includeAccount, let account = accountCaption(for: reading) {
+        if includeAccount, let account = SharedProviderUsage.accountCaption(for: reading.accountScopeKey) {
             parts.append(account)
         }
         if let observed = reading.observedAt {
             parts.append(Format.updated(observed))
         }
         return parts.joined(separator: " · ")
-    }
-
-    private func accountCaption(for reading: ProjectedScope) -> String? {
-        let key = reading.accountScopeKey
-        if key.hasPrefix("acct:") {
-            return SharedProviderUsage.formattedAccountID(String(key.dropFirst(5)))
-        }
-        if key.hasPrefix("unresolved:") {
-            return "One Mac"
-        }
-        return nil
     }
 
     // MARK: States

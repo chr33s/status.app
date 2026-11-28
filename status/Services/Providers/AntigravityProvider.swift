@@ -234,9 +234,7 @@ struct AntigravityProvider: UsageProviding {
             section.trailing = Format.resetCountdown(to: date, now: now)
             section.resetAt = date
         }
-        section.meterID = QuotaMeterIdentity.semanticID(forTitle: title)
-        section.remaining = remaining
-        section.unit = "fraction"
+        section.meterID = UsageSection.semanticID(forTitle: title)
         return section
     }
 

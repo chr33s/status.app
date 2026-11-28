@@ -16,10 +16,6 @@ struct HTTPResult {
 /// Minimal async HTTP helper. Returns parsed JSON (as `Any`) so providers can
 /// navigate response shapes defensively without brittle Codable models.
 enum HTTPClient {
-    static func getJSON(_ url: URL, headers: [String: String]) async throws -> Any {
-        try await send(url, headers: headers).json.value ?? [:]
-    }
-
     /// General request returning the body, headers, and status.
     /// - Parameter failOnError: When true (default), throws `ProviderError.http`
     ///   on non-2xx responses. Pass `false` to inspect headers / body of a
@@ -60,6 +56,31 @@ enum HTTPClient {
 
         let parsed: Any? = data.isEmpty ? nil : (try? JSONSerialization.jsonObject(with: data))
         return HTTPResult(json: JSON(parsed), data: data, headers: headerMap, status: http.statusCode)
+    }
+
+    /// Encodes key-value pairs as `application/x-www-form-urlencoded`.
+    static func formURLEncoded(_ fields: [String: String]) -> Data {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        let encode: (String) -> String = { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }
+        let body = fields
+            .sorted { $0.key < $1.key }
+            .map { "\(encode($0.key))=\(encode($0.value))" }
+            .joined(separator: "&")
+        return Data(body.utf8)
+    }
+
+    /// Decodes a JWT's payload claims without signature verification.
+    static func decodeJWT(_ token: String) -> [String: Any]? {
+        let parts = token.split(separator: ".")
+        guard parts.count >= 2 else { return nil }
+        var payload = String(parts[1])
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        payload.append(String(repeating: "=", count: (4 - payload.count % 4) % 4))
+        guard let data = Data(base64Encoded: payload),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return json
     }
 }
 

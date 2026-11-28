@@ -190,7 +190,7 @@ struct ClaudeProvider: UsageProviding {
         guard let status = result.header("anthropic-ratelimit-unified-overage-status") else { return nil }
         let leading = status == "rejected" ? "Disabled" : "Enabled"
         var section = UsageSection(title: "Extra Usage", fraction: nil, leading: leading, trailing: nil)
-        section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
+        section.meterID = UsageSection.semanticID(forTitle: section.title)
         return section
     }
 }

@@ -130,18 +130,9 @@ enum LocalCredentials {
     /// Drops any in-memory cached credentials for the provider so subsequent reads hit the disk/keychain fresh.
     static func resetCache(for provider: Provider) {
         keychainLock.withLock {
-            switch provider {
-            case .claude:
-                cachedClaudeKeychain = nil
-            case .codex:
-                cachedCodexKeychain = nil
-            case .antigravity:
-                cachedAntigravityKeychain = nil
+            keychainCache.removeValue(forKey: provider)
+            if provider == .antigravity {
                 refreshedAntigravity = nil
-            case .copilot:
-                cachedCopilotKeychain = nil
-            default:
-                break
             }
         }
     }
@@ -168,7 +159,7 @@ enum LocalCredentials {
         case .codex, .grok:
             // Re-read the store (dropping any cached Keychain copy) and look
             // for a CLI-rotated token before spending our own refresh exchange.
-            if provider == .codex { keychainLock.withLock { cachedCodexKeychain = nil } }
+            if provider == .codex { resetCache(for: .codex) }
             let loaded = try? load(provider)
             if let loaded, loaded.apiKey == nil, !loaded.access.isEmpty, loaded.access != failedAccess {
                 return .oauth(accessToken: loaded.access, accountID: loaded.accountID, displayName: loaded.displayName)
@@ -184,10 +175,10 @@ enum LocalCredentials {
             // Antigravity is picked up instead of refreshing the old login.
             let cachedAccess = keychainLock.withLock { () -> String? in
                 defer {
-                    cachedAntigravityKeychain = nil
+                    keychainCache.removeValue(forKey: .antigravity)
                     refreshedAntigravity = nil
                 }
-                return cachedAntigravityKeychain.flatMap(antigravityAccessToken(_:))
+                return (keychainCache[.antigravity] as? [String: Any]).flatMap(antigravityAccessToken(_:))
             }
             if let loaded = loadAntigravity(),
                !loaded.access.isEmpty,
@@ -200,7 +191,7 @@ enum LocalCredentials {
             // No refresh token to exchange, but `copilot login` / `gh auth
             // login` rotate the Keychain item in place — re-read it and only
             // retry if the stored token differs from the one that just 401'd.
-            keychainLock.withLock { cachedCopilotKeychain = nil }
+            resetCache(for: .copilot)
             guard let loaded = try? loadCopilot(), !loaded.access.isEmpty,
                   loaded.access != failedAccess else { return nil }
             return .oauth(accessToken: loaded.access, accountID: loaded.accountID, displayName: loaded.displayName)
@@ -217,8 +208,8 @@ enum LocalCredentials {
     /// point retrying it; the caller surfaces re-auth instead.
     private static func rereadClaude(failedAccess: String?) -> Credential? {
         let cachedAccess = keychainLock.withLock { () -> String? in
-            defer { cachedClaudeKeychain = nil }
-            return cachedClaudeKeychain.flatMap { parseClaude($0, source: .claudeKeychain)?.access }
+            defer { keychainCache.removeValue(forKey: .claude) }
+            return (keychainCache[.claude] as? [String: Any]).flatMap { parseClaude($0, source: .claudeKeychain)?.access }
         }
         let stale = failedAccess ?? cachedAccess
         guard let loaded = try? loadClaude(), !loaded.access.isEmpty, loaded.access != stale else { return nil }
@@ -270,23 +261,12 @@ enum LocalCredentials {
         if let raw = claudeKeychainJSON(), let loaded = parseClaude(raw, source: .claudeKeychain) {
             return loaded
         }
-        var accessError: Error?
-        let raw: [String: Any]?
-        do {
-            raw = try readJSONObject(".credentials.json", in: .claudeData)
-        } catch {
-            raw = nil
-            accessError = error
-        }
+        let (raw, accessError) = tryReadJSONObject(".credentials.json", in: .claudeData)
         if let raw, let loaded = parseClaude(raw, source: .claudeFile) {
             return loaded
         }
-        let env = environment()
-        for name in ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"] {
-            if let value = env[name], !value.isEmpty {
-                return Loaded(access: "", refresh: nil, accountID: nil, displayName: "Anthropic API",
-                              source: .claudeFile, apiKey: value, raw: [:])
-            }
+        if let envKey = envAPIKey(["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"], displayName: "Anthropic API", source: .claudeFile) {
+            return envKey
         }
         if let accessError { throw accessError }
         return nil
@@ -311,16 +291,22 @@ enum LocalCredentials {
     }
 
     /// Serializes Keychain reads/writes so concurrent refreshes can't stack
-    /// permission prompts, and caches the decoded JSON so subsequent syncs
+    /// permission prompts, and caches the decoded value so subsequent syncs
     /// read from memory. Each fresh direct read can prompt (and even a granted
     /// item prompts again once the CLI has rotated it — see
     /// `readKeychainItemViaSecurityTool`), so reads are kept to launch and
     /// refresh-token failure.
     private static let keychainLock = NSLock()
-    private static var cachedClaudeKeychain: [String: Any]?
-    private static var cachedCodexKeychain: [String: Any]?
-    private static var cachedAntigravityKeychain: [String: Any]?
-    private static var cachedCopilotKeychain: (token: String, login: String?)?
+    private static var keychainCache: [Provider: Any] = [:]
+
+    private static func cachedKeychain<T>(for provider: Provider, load: () -> T?) -> T? {
+        keychainLock.withLock {
+            if let cached = keychainCache[provider] as? T { return cached }
+            guard let loaded = load() else { return nil }
+            keychainCache[provider] = loaded
+            return loaded
+        }
+    }
 
     private static let claudeKeychainService = "Claude Code-credentials"
 
@@ -328,14 +314,11 @@ enum LocalCredentials {
     /// `readKeychainItemViaSecurityTool`); the direct Keychain read is only a
     /// fallback for when the tool can't be run.
     private static func claudeKeychainJSON() -> [String: Any]? {
-        keychainLock.lock()
-        defer { keychainLock.unlock() }
-        if let cached = cachedClaudeKeychain { return cached }
-        guard let data = readKeychainItemViaSecurityTool(claudeKeychainService, nil)
-                ?? keychainData(service: claudeKeychainService) else { return nil }
-        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        cachedClaudeKeychain = json
-        return json
+        cachedKeychain(for: .claude) {
+            guard let data = readKeychainItemViaSecurityTool(claudeKeychainService, nil)
+                    ?? keychainData(service: claudeKeychainService) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
     }
 
     private static func keychainData(service: String, account: String? = nil) -> Data? {
@@ -367,14 +350,8 @@ enum LocalCredentials {
     /// and only asked for — when the Keychain holds no login.
     private static func loadCodex() throws -> Loaded? {
         let fromKeychain = codexKeychainJSON().flatMap { parseCodex($0, source: .codexKeychain) }
-        var accessError: Error?
-        let fromFile: Loaded?
-        do {
-            fromFile = try readJSONObject("auth.json", in: .codexData).flatMap { parseCodex($0, source: .codexFile) }
-        } catch {
-            fromFile = nil
-            accessError = error
-        }
+        let (fileJSON, accessError) = tryReadJSONObject("auth.json", in: .codexData)
+        let fromFile = fileJSON.flatMap { parseCodex($0, source: .codexFile) }
         switch (fromKeychain, fromFile) {
         case let (keychain?, file?):
             return codexLastRefresh(file) > codexLastRefresh(keychain) ? file : keychain
@@ -385,10 +362,8 @@ enum LocalCredentials {
         case (nil, nil):
             break
         }
-        let env = environment()
-        if let envKey = env["OPENAI_API_KEY"], !envKey.isEmpty {
-            return Loaded(access: "", refresh: nil, accountID: nil, displayName: "OpenAI API",
-                          source: .codexFile, apiKey: envKey, raw: [:])
+        if let envKey = envAPIKey(["OPENAI_API_KEY"], displayName: "OpenAI API", source: .codexFile) {
+            return envKey
         }
         if let accessError { throw accessError }
         return nil
@@ -416,24 +391,18 @@ enum LocalCredentials {
     /// `last_refresh` as a date; the file writes whole seconds, the Keychain
     /// copy fractional ones. Missing/unparseable sorts oldest.
     private static func codexLastRefresh(_ loaded: Loaded) -> Date {
-        guard let raw = loaded.raw["last_refresh"] as? String else { return .distantPast }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw) ?? .distantPast
+        (loaded.raw["last_refresh"] as? String).flatMap(Format.parseISO8601) ?? .distantPast
     }
 
     private static func codexKeychainJSON() -> [String: Any]? {
-        keychainLock.lock()
-        defer { keychainLock.unlock() }
-        if let cached = cachedCodexKeychain { return cached }
-        // The account hash depends on the install's CODEX_HOME, so match on
-        // the service alone and only insist on the CLI's `cli|` prefix.
-        guard let item = readKeychainItem("Codex Auth", nil),
-              item.account?.hasPrefix("cli|") ?? true,
-              let text = keychainString(item.data) else { return nil }
-        let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
-        cachedCodexKeychain = json
-        return json
+        cachedKeychain(for: .codex) {
+            // The account hash depends on the install's CODEX_HOME, so match on
+            // the service alone and only insist on the CLI's `cli|` prefix.
+            guard let item = readKeychainItem("Codex Auth", nil),
+                  item.account?.hasPrefix("cli|") ?? true,
+                  let text = keychainString(item.data) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+        }
     }
 
     // MARK: Antigravity
@@ -480,40 +449,25 @@ enum LocalCredentials {
     /// Go's `keyring` writes the item with `/usr/bin/security`, so every token
     /// rotation drops this app's partition and a direct read would prompt again.
     private static func antigravityKeychainJSON() -> [String: Any]? {
-        keychainLock.lock()
-        defer { keychainLock.unlock() }
-        if let cached = cachedAntigravityKeychain { return cached }
-        guard let data = readKeychainItemViaSecurityTool("gemini", "antigravity")
-                ?? keychainData(service: "gemini", account: "antigravity"),
-              let text = keychainString(data) else { return nil }
-        let json = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
-        cachedAntigravityKeychain = json
-        return json
+        cachedKeychain(for: .antigravity) {
+            guard let data = readKeychainItemViaSecurityTool("gemini", "antigravity")
+                    ?? keychainData(service: "gemini", account: "antigravity"),
+                  let text = keychainString(data) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+        }
     }
 
     /// Decodes an OAuth `id_token` JWT and returns the `email` claim if present.
     /// Used to surface the signed-in account in the UI.
     private static func emailFromIDToken(_ token: String) -> String? {
-        jwtClaims(token)?["email"] as? String
+        HTTPClient.decodeJWT(token)?["email"] as? String
     }
 
     /// Decodes a JWT and returns its stable, non-secret `sub` claim if present.
     private static func subjectFromJWT(_ token: String) -> String? {
-        guard let sub = jwtClaims(token)?["sub"] as? String,
+        guard let sub = HTTPClient.decodeJWT(token)?["sub"] as? String,
               !sub.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return sub
-    }
-
-    private static func jwtClaims(_ token: String) -> [String: Any]? {
-        let parts = token.split(separator: ".")
-        guard parts.count >= 2 else { return nil }
-        var payload = String(parts[1]).replacingOccurrences(of: "-", with: "+")
-            .replacingOccurrences(of: "_", with: "/")
-        payload.append(String(repeating: "=", count: (4 - payload.count % 4) % 4))
-        guard let data = Data(base64Encoded: payload),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return nil }
-        return json
     }
 
     // MARK: Grok CLI (xAI)
@@ -524,35 +478,28 @@ enum LocalCredentials {
     /// `XAI_API_KEY` / `GROK_API_KEY` env var so non-CLI users can sign in;
     /// only without one does a missing folder grant surface as an error.
     private static func loadGrok() throws -> Loaded? {
-        var accessError: Error?
-        let raw: [String: Any]?
-        do {
-            raw = try readJSONObject("auth.json", in: .grokData)
-        } catch {
-            raw = nil
-            accessError = error
+        let (raw, accessError) = tryReadJSONObject("auth.json", in: .grokData)
+        if let raw, let loaded = parseGrok(raw) {
+            return loaded
         }
-        if let raw, let (_, entry) = grokOIDCEntry(in: raw) {
-            let json = JSON(entry)
-            if let access = json["key"].string, !access.isEmpty {
-                return Loaded(
-                    access: access,
-                    refresh: json["refresh_token"].string,
-                    accountID: json["team_id"].string ?? json["user_id"].string ?? subjectFromJWT(access),
-                    displayName: json["email"].string,
-                    source: .grokFile, apiKey: nil, raw: raw
-                )
-            }
-        }
-        let env = environment()
-        for name in ["XAI_API_KEY", "GROK_API_KEY"] {
-            if let value = env[name], !value.isEmpty {
-                return Loaded(access: "", refresh: nil, accountID: nil, displayName: "xAI API",
-                              source: .grokFile, apiKey: value, raw: [:])
-            }
+        if let envKey = envAPIKey(["XAI_API_KEY", "GROK_API_KEY"], displayName: "xAI API", source: .grokFile) {
+            return envKey
         }
         if let accessError { throw accessError }
         return nil
+    }
+
+    private static func parseGrok(_ raw: [String: Any]) -> Loaded? {
+        guard let (_, entry) = grokOIDCEntry(in: raw) else { return nil }
+        let json = JSON(entry)
+        guard let access = json["key"].string, !access.isEmpty else { return nil }
+        return Loaded(
+            access: access,
+            refresh: json["refresh_token"].string,
+            accountID: json["team_id"].string ?? json["user_id"].string ?? subjectFromJWT(access),
+            displayName: json["email"].string,
+            source: .grokFile, apiKey: nil, raw: raw
+        )
     }
 
     /// First entry in `auth.json` that looks like a Grok OIDC login (key
@@ -605,24 +552,21 @@ enum LocalCredentials {
     /// the login it was filed under. Cached like the other Keychain reads so a
     /// sync doesn't re-prompt; `resetCache` / `forceRefresh` drop the cache.
     private static func copilotKeychainToken() -> (token: String, login: String?)? {
-        keychainLock.lock()
-        defer { keychainLock.unlock() }
-        if let cached = cachedCopilotKeychain { return cached }
-        let services = [
-            ("copilot-cli", { (account: String?) -> String? in
-                // `https://github.com:<login>` → `<login>`.
-                account.flatMap { $0.split(separator: ":").last.map(String.init) }
-            }),
-            ("gh:github.com", { (account: String?) -> String? in account }),
-        ]
-        for (service, login) in services {
-            guard let item = readKeychainItem(service, nil),
-                  let token = keychainString(item.data), !token.isEmpty else { continue }
-            let found = (token: token, login: login(item.account).flatMap { $0.isEmpty ? nil : $0 })
-            cachedCopilotKeychain = found
-            return found
+        cachedKeychain(for: .copilot) {
+            let services = [
+                ("copilot-cli", { (account: String?) -> String? in
+                    // `https://github.com:<login>` → `<login>`.
+                    account.flatMap { $0.split(separator: ":").last.map(String.init) }
+                }),
+                ("gh:github.com", { (account: String?) -> String? in account }),
+            ]
+            for (service, login) in services {
+                guard let item = readKeychainItem(service, nil),
+                      let token = keychainString(item.data), !token.isEmpty else { continue }
+                return (token: token, login: login(item.account).flatMap { $0.isEmpty ? nil : $0 })
+            }
+            return nil
         }
-        return nil
     }
 
     /// Minimal parse of `~/.config/gh/hosts.yml` for github.com's oauth_token/user.
@@ -696,7 +640,7 @@ enum LocalCredentials {
         if let idToken = result.json["id_token"].string { tokens["id_token"] = idToken }
         if let refresh = updated.refresh { tokens["refresh_token"] = refresh }
         updated.raw["tokens"] = tokens
-        updated.raw["last_refresh"] = ISO8601DateFormatter().string(from: Date())
+        updated.raw["last_refresh"] = Format.iso8601String(Date())
         return try persist(updated, after: loaded)
     }
 
@@ -706,14 +650,13 @@ enum LocalCredentials {
         // entry key (`<issuer>::<client_id>`) if it's somehow missing.
         let clientID = JSON(entry)["oidc_client_id"].string
             ?? String(entryKey.split(separator: ":").last ?? "")
-        let form = [
+        let body = HTTPClient.formURLEncoded([
             "grant_type": "refresh_token",
             "refresh_token": refreshToken,
             "client_id": clientID,
-        ].map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? $0.value)" }
-            .joined(separator: "&")
+        ])
         let result = try await refreshRequest(grokTokenURL,
-            ["Content-Type": "application/x-www-form-urlencoded"], Data(form.utf8))
+            ["Content-Type": "application/x-www-form-urlencoded"], body)
         guard let access = result.json["access_token"].string, !access.isEmpty else { return loaded }
 
         var updated = loaded
@@ -723,24 +666,21 @@ enum LocalCredentials {
         newEntry["key"] = access
         if let refresh = updated.refresh { newEntry["refresh_token"] = refresh }
         if let expiresIn = result.json["expires_in"].double {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            newEntry["expires_at"] = formatter.string(from: Date().addingTimeInterval(expiresIn))
+            newEntry["expires_at"] = Format.iso8601String(Date().addingTimeInterval(expiresIn), fractionalSeconds: true)
         }
         updated.raw[entryKey] = newEntry
         return try persist(updated, after: loaded)
     }
 
     private static func refreshAntigravity(_ loaded: Loaded, refreshToken: String) async throws -> Loaded {
-        let form = [
+        let body = HTTPClient.formURLEncoded([
             "client_id": antigravityClientID,
             "client_secret": antigravityClientSecret,
             "refresh_token": refreshToken,
             "grant_type": "refresh_token",
-        ].map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .urlQueryValueAllowed) ?? $0.value)" }
-            .joined(separator: "&")
+        ])
         let result = try await refreshRequest(googleTokenURL,
-            ["Content-Type": "application/x-www-form-urlencoded"], Data(form.utf8))
+            ["Content-Type": "application/x-www-form-urlencoded"], body)
         guard let access = result.json["access_token"].string, !access.isEmpty else { return loaded }
 
         var updated = loaded
@@ -765,14 +705,7 @@ enum LocalCredentials {
             let current: Loaded?
             switch updated.source {
             case .codexFile: current = parseCodex(raw, source: .codexFile)
-            case .grokFile:
-                if let (_, entry) = grokOIDCEntry(in: raw), let token = entry["key"] as? String {
-                    var loaded = original
-                    loaded.raw = raw
-                    loaded.access = token
-                    loaded.refresh = entry["refresh_token"] as? String
-                    current = loaded
-                } else { current = nil }
+            case .grokFile: current = parseGrok(raw)
             default: current = nil
             }
             guard var current, current.apiKey == nil, !current.access.isEmpty else {
@@ -836,13 +769,23 @@ enum LocalCredentials {
         guard let data = try readData(name, in: resource) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
-}
 
-private extension CharacterSet {
-    /// Allowed characters for a single x-www-form-urlencoded value.
-    static let urlQueryValueAllowed: CharacterSet = {
-        var set = CharacterSet.alphanumerics
-        set.insert(charactersIn: "-._~")
-        return set
-    }()
+    private static func tryReadJSONObject(_ name: String, in resource: ExternalResource) -> (json: [String: Any]?, error: Error?) {
+        do {
+            return (try readJSONObject(name, in: resource), nil)
+        } catch {
+            return (nil, error)
+        }
+    }
+
+    private static func envAPIKey(_ names: [String], displayName: String, source: Source) -> Loaded? {
+        let env = environment()
+        for name in names {
+            if let value = env[name], !value.isEmpty {
+                return Loaded(access: "", refresh: nil, accountID: nil, displayName: displayName,
+                              source: source, apiKey: value, raw: [:])
+            }
+        }
+        return nil
+    }
 }

@@ -18,9 +18,7 @@ enum SessionUsage {
                     : now.addingTimeInterval(epoch))
         }
         if let seconds = duration(from: raw) { return now.addingTimeInterval(seconds) }
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+        return Format.parseISO8601(raw)
     }
 
     /// Parses Go-style durations such as `12ms`, `6m0s` or `1h2m3.5s`
@@ -61,8 +59,9 @@ enum SessionUsage {
             ?? json["reset_after_seconds"].double.map({ now.addingTimeInterval($0) })
         if let resetAt {
             section.trailing = Format.resetCountdown(to: resetAt, now: now)
+            section.resetAt = resetAt
         }
-        stamp(&section, resetAt: resetAt, windowID: seconds.map { String($0) })
+        section.meterID = UsageSection.semanticID(forTitle: section.title)
         return section
     }
 
@@ -72,18 +71,7 @@ enum SessionUsage {
         guard let limit, limit > 0, let remaining else { return nil }
         let used = max(0, limit - remaining)
         let fraction = min(max(used / limit, 0), 1)
-        var section = UsageSection(
-            title: title,
-            fraction: fraction,
-            leading: Format.percentUsed(fraction),
-            trailing: nil
-        )
-        let resetAt = resetDate(from: reset, now: now)
-        if let resetAt {
-            section.trailing = Format.resetCountdown(to: resetAt, now: now)
-        }
-        stamp(&section, resetAt: resetAt, used: used, remaining: remaining, limit: limit)
-        return section
+        return utilizationSection(title: title, utilization: fraction, reset: reset, now: now)
     }
 
     /// Parses a numeric response header, rejecting non-finite values.
@@ -117,30 +105,11 @@ enum SessionUsage {
             leading: Format.percentUsed(fraction),
             trailing: nil
         )
-        let resetAt = resetDate(from: reset, now: now)
-        if let resetAt {
+        if let resetAt = resetDate(from: reset, now: now) {
             section.trailing = Format.resetCountdown(to: resetAt, now: now)
+            section.resetAt = resetAt
         }
-        stamp(&section, resetAt: resetAt)
+        section.meterID = UsageSection.semanticID(forTitle: title)
         return section
-    }
-
-    private static func stamp(
-        _ section: inout UsageSection,
-        resetAt: Date?,
-        windowID: String? = nil,
-        used: Double? = nil,
-        remaining: Double? = nil,
-        limit: Double? = nil
-    ) {
-        section.meterID = QuotaMeterIdentity.semanticID(forTitle: section.title)
-        section.resetAt = resetAt
-        section.windowID = windowID
-        section.used = used
-        section.remaining = remaining
-        section.limit = limit
-        if section.fraction != nil {
-            section.unit = section.unit ?? "fraction"
-        }
     }
 }

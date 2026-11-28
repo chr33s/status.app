@@ -136,8 +136,7 @@ struct GrokProvider: UsageProviding {
                 weekly.trailing = Format.resetCountdown(to: end, now: now)
                 weekly.resetAt = end
             }
-            weekly.meterID = QuotaMeterIdentity.semanticID(forTitle: weekly.title)
-            weekly.unit = "fraction"
+            weekly.meterID = UsageSection.semanticID(forTitle: weekly.title)
             sections.append(weekly)
         }
 
@@ -163,10 +162,7 @@ struct GrokProvider: UsageProviding {
             leading: leading,
             trailing: nil
         )
-        extra.meterID = QuotaMeterIdentity.semanticID(forTitle: extra.title)
-        extra.used = spend
-        extra.limit = cap > 0 ? cap : nil
-        extra.unit = cap > 0 ? "currency" : nil
+        extra.meterID = UsageSection.semanticID(forTitle: extra.title)
         sections.append(extra)
         return sections
     }
@@ -180,16 +176,7 @@ struct GrokProvider: UsageProviding {
     /// Decodes a JWT's payload claims without signature verification (the token
     /// is already trusted — we only read claims).
     static func decodeJWT(_ token: String) -> [String: Any] {
-        let parts = token.split(separator: ".")
-        guard parts.count >= 2 else { return [:] }
-        var payload = String(parts[1])
-            .replacingOccurrences(of: "-", with: "+")
-            .replacingOccurrences(of: "_", with: "/")
-        payload.append(String(repeating: "=", count: (4 - payload.count % 4) % 4))
-        guard let data = Data(base64Encoded: payload),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return [:] }
-        return json
+        HTTPClient.decodeJWT(token) ?? [:]
     }
 
     private static func asTimestamp(_ any: Any) -> Date? {

@@ -242,8 +242,8 @@ final class UsageStore {
                 }
                 guard localError else { return false }
                 let isFromThisMac = localInstallID != nil
-                    && scope.observation?.originInstallationID == localInstallID
-                return isFromThisMac || scope.freshness == .expiredWindow || scope.observation == nil
+                    && scope.originInstallationID == localInstallID
+                return isFromThisMac || scope.freshness == .expiredWindow || scope.payload == nil
             },
             now: Date()
         )
@@ -330,54 +330,42 @@ final class UsageStore {
             return
         }
         states[provider] = .loading
-
-        let scope = AccountScope.capture(
-            providerID: provider.rawValue,
-            accountID: credential.accountID,
-            installationID: repository?.installationID ?? "local"
-        )
-        activeScopes[provider] = scope
-
         do {
-            let snapshot = try await fetchUsage(provider, credential)
-            let resolvedScope = AccountScope.capture(
-                providerID: provider.rawValue,
-                accountID: credential.accountID ?? snapshot.accountID,
-                installationID: repository?.installationID ?? "local"
-            )
-            activeScopes[provider] = resolvedScope
-            states[provider] = .loaded(snapshot)
-            persist(snapshot, provider: provider, scope: resolvedScope)
+            try await fetchAndPersist(provider, using: credential)
         } catch let error as ProviderError where error.isUnauthorized {
             // Token expired/invalid: try one forced refresh + retry, else prompt re-auth.
-            if let refreshed = await LocalCredentials.forceRefresh(provider, after: credential) {
-                let refreshedScope = AccountScope.capture(
-                    providerID: provider.rawValue,
-                    accountID: refreshed.accountID,
-                    installationID: repository?.installationID ?? "local"
-                )
-                activeScopes[provider] = refreshedScope
-                do {
-                    let snapshot = try await fetchUsage(provider, refreshed)
-                    let resolvedScope = AccountScope.capture(
-                        providerID: provider.rawValue,
-                        accountID: refreshed.accountID ?? snapshot.accountID,
-                        installationID: repository?.installationID ?? "local"
-                    )
-                    activeScopes[provider] = resolvedScope
-                    states[provider] = .loaded(snapshot)
-                    persist(snapshot, provider: provider, scope: resolvedScope)
-                } catch let retry as ProviderError where retry.isUnauthorized {
-                    states[provider] = .needsReauth(reauthMessage(provider), stale: lastSnapshot)
-                } catch {
-                    states[provider] = .failed(error.localizedDescription, stale: lastSnapshot)
-                }
-            } else {
+            guard let refreshed = await LocalCredentials.forceRefresh(provider, after: credential) else {
                 states[provider] = .needsReauth(reauthMessage(provider), stale: lastSnapshot)
+                return
+            }
+            do {
+                try await fetchAndPersist(provider, using: refreshed)
+            } catch let retry as ProviderError where retry.isUnauthorized {
+                states[provider] = .needsReauth(reauthMessage(provider), stale: lastSnapshot)
+            } catch {
+                states[provider] = .failed(error.localizedDescription, stale: lastSnapshot)
             }
         } catch {
             states[provider] = .failed(error.localizedDescription, stale: lastSnapshot)
         }
+    }
+
+    private func fetchAndPersist(_ provider: Provider, using credential: Credential) async throws {
+        let installationID = repository?.installationID ?? "local"
+        activeScopes[provider] = AccountScope.capture(
+            providerID: provider.rawValue,
+            accountID: credential.accountID,
+            installationID: installationID
+        )
+        let snapshot = try await fetchUsage(provider, credential)
+        let resolvedScope = AccountScope.capture(
+            providerID: provider.rawValue,
+            accountID: credential.accountID ?? snapshot.accountID,
+            installationID: installationID
+        )
+        activeScopes[provider] = resolvedScope
+        states[provider] = .loaded(snapshot)
+        persist(snapshot, provider: provider, scope: resolvedScope)
     }
 
     /// Saves under the scope captured for the credential this response was fetched with.

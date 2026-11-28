@@ -8,43 +8,6 @@ import SwiftUI
 /// refresh (see `SharedUsage`); the widget never fetches or touches
 /// credentials itself.
 
-struct QuotaEntry: TimelineEntry {
-    let date: Date
-    /// nil until the app has published usage at least once.
-    let payload: SharedUsagePayload?
-}
-
-struct QuotaTimelineProvider: TimelineProvider {
-    func placeholder(in context: Context) -> QuotaEntry {
-        QuotaEntry(date: Date(), payload: .placeholder)
-    }
-
-    func getSnapshot(in context: Context, completion: @escaping (QuotaEntry) -> Void) {
-        completion(QuotaEntry(date: Date(), payload: SharedUsage.read() ?? .placeholder))
-    }
-
-    func getTimeline(in context: Context, completion: @escaping (Timeline<QuotaEntry>) -> Void) {
-        let now = Date()
-        let payload = SharedUsage.read()
-        var entries = [QuotaEntry(date: now, payload: payload)]
-        // The app pokes WidgetCenter after every refresh; this is only a
-        // fallback re-read in case a poke is missed (e.g. app quit).
-        let next = now.addingTimeInterval(15 * 60)
-        if let payload {
-            let reset = payload.providers
-                .flatMap { $0.meters ?? [] }
-                .compactMap(\.resetAt)
-                .filter { $0 > now }
-                .min()
-            if let reset, reset < next {
-                entries.append(QuotaEntry(date: reset, payload: payload))
-            }
-        }
-        entries.append(QuotaEntry(date: next, payload: payload))
-        completion(Timeline(entries: entries, policy: .atEnd))
-    }
-}
-
 // MARK: - Views
 
 struct QuotaGridView: View {
@@ -75,11 +38,7 @@ struct QuotaGridView: View {
     @ViewBuilder
     private func provenance(_ providers: [SharedProviderUsage], at now: Date) -> some View {
         let newest = providers.newestObserved()
-        let reset = providers
-            .flatMap { $0.meters ?? [] }
-            .compactMap(\.resetAt)
-            .filter { $0 > now }
-            .min()
+        let reset = providers.earliestReset(after: now)
         VStack(spacing: 1) {
             if let newest {
                 Text(newest.provenanceLine(at: now))
@@ -176,7 +135,7 @@ struct QuotaRing: View {
         if usage.windowEnded(at: now) {
             parts.append("Window ended")
         }
-        if let reset = usage.meters?.compactMap(\.resetAt).filter({ $0 > now }).min() {
+        if let reset = usage.sections.compactMap(\.resetAt).filter({ $0 > now }).min() {
             parts.append(Format.resetCountdown(to: reset, now: now))
         }
         if usage.needsAttention { parts.append("Needs re-authentication") }
@@ -202,7 +161,7 @@ private struct EmptySlot: View {
 
 struct StatusQuotaWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: SharedUsage.widgetKind, provider: QuotaTimelineProvider()) { entry in
+        StaticConfiguration(kind: SharedUsage.widgetKind, provider: QuotaTimelineProvider(placeholderWhenEmpty: true)) { entry in
             QuotaGridView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
