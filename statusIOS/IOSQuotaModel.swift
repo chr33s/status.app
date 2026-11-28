@@ -31,6 +31,8 @@ final class IOSQuotaModel {
 
     /// Re-reads the local store and republishes the widget snapshot.
     func reconcile() {
+        // A lookup that failed at launch (offline, account not ready) is tried again.
+        repository?.retryAccountLookupIfNeeded()
         repository?.publishCurrent()
         guard let repository else { return }
         scopes = repository.projectedScopes

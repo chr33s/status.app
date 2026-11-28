@@ -26,7 +26,7 @@ struct MenuBarLabel: View {
         }
         .task {
             guard ProcessInfo.processInfo.environment["STATUS_TESTING"] != "1",
-                  NSClassFromString("XCTestCase") == nil else { return }
+                  !StatusApp.isTestHost else { return }
             store.startAutoRefresh()
             telemetry.start()
             if settings.telemetryAutoConfigured {

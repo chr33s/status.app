@@ -133,13 +133,47 @@ struct CodexProvider: UsageProviding {
             (json: limit["primary_window"], fallbackTitle: "Session"),
             (json: limit["secondary_window"], fallbackTitle: "Weekly"),
         ]
-        var list = windows.compactMap { window in
+        let built = windows.compactMap { window -> (section: UsageSection, seconds: Double?)? in
             SessionUsage.windowSection(window.json, fallbackTitle: window.fallbackTitle, now: now)
+                .map { ($0, window.json["limit_window_seconds"].double) }
         }
-        .sorted { $0.title == "Session" && $1.title != "Session" }
+        .enumerated()
+        .sorted { lhs, rhs in
+            let left = titleRank(lhs.element.section.title)
+            let right = titleRank(rhs.element.section.title)
+            if left != right { return left < right }
+            let leftLength = lhs.element.seconds ?? .infinity
+            let rightLength = rhs.element.seconds ?? .infinity
+            if leftLength != rightLength { return leftLength < rightLength }
+            return lhs.offset < rhs.offset
+        }
+        .map(\.element)
+
+        // Two windows that share a title (for example 1h and 5h) keep distinct
+        // titles and meter ids, so neither row replaces the other.
+        var list: [UsageSection] = []
+        var seen: Set<String> = []
+        for (index, item) in built.enumerated() {
+            var section = item.section
+            if !seen.insert(section.id).inserted {
+                let suffix = item.seconds.map(SessionUsage.windowLength(seconds:)) ?? "\(index + 1)"
+                section.meterID = "\(section.id)-\(suffix)"
+                section.title = "\(section.title) (\(suffix))"
+                seen.insert(section.id)
+            }
+            list.append(section)
+        }
 
         list.append(contentsOf: extraUsageSections(in: json))
         return list
+    }
+
+    private static func titleRank(_ title: String) -> Int {
+        switch title {
+        case "Session": return 0
+        case "Weekly": return 1
+        default: return 2
+        }
     }
 
     /// Extra-usage rows from `wham/usage`: the purchased-credit balance and the

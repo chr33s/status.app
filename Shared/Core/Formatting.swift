@@ -15,15 +15,23 @@ enum Format {
     /// "942" / "15K" / "218M"
     static func compact(_ count: Double) -> String {
         guard count.isFinite else { return "—" }
-        switch abs(count) {
-        case 1_000_000...: return trim(count / 1_000_000) + "M"
-        case 1_000...: return trim(count / 1_000) + "K"
-        default: return String(format: "%.0f", count.rounded())
+        // The unit is chosen after rounding, so 999,950 reads "1M" rather than "1000K".
+        let magnitude = abs(count)
+        if magnitude >= 1_000_000 || tenths(magnitude / 1_000) >= 1_000 {
+            return trim(count / 1_000_000) + "M"
         }
+        if magnitude.rounded() >= 1_000 {
+            return trim(count / 1_000) + "K"
+        }
+        return String(format: "%.0f", count.rounded())
+    }
+
+    private static func tenths(_ value: Double) -> Double {
+        (value * 10).rounded() / 10
     }
 
     private static func trim(_ value: Double) -> String {
-        let rounded = (value * 10).rounded() / 10
+        let rounded = tenths(value)
         return rounded == rounded.rounded() ? String(format: "%.0f", rounded) : String(format: "%.1f", rounded)
     }
 

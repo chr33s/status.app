@@ -265,6 +265,39 @@ final class SecurityScopedAccess: @unchecked Sendable {
         let prefix = base.path.hasSuffix("/") ? base.path : base.path + "/"
         return candidate.path.hasPrefix(prefix) ? candidate : nil
     }
+
+    /// True when something exists at `url` itself, including a symlink whose
+    /// target is missing or unreadable.
+    static func itemExists(at url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+    }
+
+    /// Replaces the contents of `url` without replacing a symlink at `url`.
+    ///
+    /// `Data.write(options: .atomic)` renames a new file over the path, which
+    /// turns a dotfiles-managed symlink into a regular file and leaves the
+    /// real file stale. This writes to the link's target instead and keeps
+    /// the target's permissions, so a token file stays as private as it was.
+    static func write(_ data: Data, to url: URL) throws {
+        let manager = FileManager.default
+        let isLink = (try? manager.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType == .typeSymbolicLink
+        let target = isLink ? url.resolvingSymlinksInPath() : url
+        let mode = (try? manager.attributesOfItem(atPath: target.path))?[.posixPermissions] as? NSNumber
+        if isLink, target.path == url.path {
+            // The link could not be resolved. Write through it rather than over it.
+            try data.write(to: url)
+        } else {
+            do {
+                try data.write(to: target, options: .atomic)
+            } catch where isLink {
+                // The target's folder may not allow a sibling temporary file.
+                try data.write(to: target)
+            }
+        }
+        if let mode {
+            try? manager.setAttributes([.posixPermissions: mode], ofItemAtPath: target.path)
+        }
+    }
 }
 
 extension FileManager {

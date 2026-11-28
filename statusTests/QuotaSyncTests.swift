@@ -20,7 +20,9 @@ struct QuotaSyncTests {
         allowsSave: Bool = true,
         label: String = "Mac Studio",
         url: URL? = nil,
-        syncEnabled: Bool = false
+        syncEnabled: Bool = false,
+        retirementAge: TimeInterval? = nil,
+        sink: @escaping QuotaPublication.Sink = { _ in }
     ) throws -> (QuotaRepository, URL) {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("status-quota-\(UUID().uuidString)", isDirectory: true)
@@ -34,7 +36,10 @@ struct QuotaSyncTests {
             defaults: defaults,
             syncEnabled: syncEnabled,
             allowsSave: allowsSave,
-            deviceLabel: label
+            deviceLabel: label,
+            cloudContainerIdentifier: nil,
+            retirementAge: retirementAge,
+            publicationSink: sink
         )
         return (repository, storeURL)
     }
@@ -419,7 +424,8 @@ struct QuotaSyncTests {
     }
 
     @Test func publicationRunsWithoutMenuUIAndCarriesAbsoluteResetSourceAndAge() async throws {
-        let (repository, _) = try makeRepository(label: "Mac Studio")
+        var written: [SharedUsagePayload] = []
+        let (repository, _) = try makeRepository(label: "Mac Studio", sink: { written.append($0) })
         let observed = Date(timeIntervalSince1970: 1_700_000_000)
         let reset = Date(timeIntervalSince1970: 1_700_086_400)
         let store = UsageStore(
@@ -447,13 +453,13 @@ struct QuotaSyncTests {
         #expect(payload.updatedAt != observed)
         let age = Format.updated(provider.observedAt ?? .distantPast, now: observed.addingTimeInterval(120))
         #expect(age == "Updated 2m ago")
-        if let url = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: SharedUsage.appGroupID
-        )?.appendingPathComponent("usage.json"),
-           let data = try? Data(contentsOf: url),
-           let decoded = try? SharedUsage.decoder().decode(SharedUsagePayload.self, from: data) {
-            #expect(decoded.providers.contains { $0.observedAt == observed && $0.sections.first?.resetAt == reset })
-        }
+        // The widget hand-off goes through the injected sink, never the real App Group file.
+        let handedOff = try #require(written.last)
+        let decoded = try SharedUsage.decoder().decode(
+            SharedUsagePayload.self,
+            from: SharedUsage.encoder().encode(handedOff)
+        )
+        #expect(decoded.providers.contains { $0.observedAt == observed && $0.sections.first?.resetAt == reset })
     }
 
     @Test func accountChangeClearsPublishedProjectionAndDropsQueuedWrites() async throws {
@@ -574,7 +580,14 @@ struct QuotaSyncTests {
         let suite = "statusTests.quota.copy.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
-        let reader = try QuotaRepository(storeURL: storeURL, defaults: defaults, syncEnabled: false)
+        let reader = try QuotaRepository(
+            storeURL: storeURL,
+            defaults: defaults,
+            syncEnabled: false,
+            cloudContainerIdentifier: nil,
+            retirementAge: nil,
+            publicationSink: { _ in }
+        )
         return Set(reader.storedValues().map(\.observationID))
     }
 
@@ -1011,7 +1024,10 @@ struct QuotaSyncTests {
             syncEnabled: false,
             allowsSave: true,
             prunesRetention: false,
-            publishOnInit: false
+            publishOnInit: false,
+            cloudContainerIdentifier: nil,
+            retirementAge: nil,
+            publicationSink: { _ in }
         )
         let context = ModelContext(reader.container)
         for sequence in 1...12 {

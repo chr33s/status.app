@@ -124,9 +124,11 @@ struct AntigravityProvider: UsageProviding {
     }
 
     /// A 401 (expired/revoked token) propagates so the store can refresh — the
-    /// same token fails everywhere. Everything else, including this API's 403
-    /// licensing response, is logged and the next base is tried, so the caller
-    /// falls back instead of demanding a needless re-auth.
+    /// same token fails everywhere. Other HTTP answers, including this API's
+    /// 403 licensing response, are logged and the next base is tried, so the
+    /// caller falls back instead of demanding a needless re-auth. Cancellation
+    /// propagates at once, and a transport error propagates when no base
+    /// produced a response.
     private func callBases(
         _ path: String, token: String, userAgent: String, body: [String: Any], stopAtFirstSuccess: Bool
     ) async throws -> [HTTPResult] {
@@ -138,6 +140,7 @@ struct AntigravityProvider: UsageProviding {
             "User-Agent": userAgent,
         ]
         var results: [HTTPResult] = []
+        var transportFailure: Error?
         for base in Self.baseURLs {
             do {
                 results.append(try await transport(base.appendingPathComponent(path), headers, payload))
@@ -149,9 +152,16 @@ struct AntigravityProvider: UsageProviding {
                 }
                 log.notice("\(path, privacy: .public) failed on \(base.host() ?? "", privacy: .public): \(error.localizedDescription, privacy: .public)")
             } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled {
+                    throw error
+                }
+                transportFailure = error
                 log.notice("\(path, privacy: .public) failed on \(base.host() ?? "", privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
+        // No base answered at all (offline, DNS, timeout): the fetch failed.
+        // Returning nothing here would be stored as "no quota for this account".
+        if results.isEmpty, let transportFailure { throw transportFailure }
         return results
     }
 

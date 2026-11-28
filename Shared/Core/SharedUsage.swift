@@ -173,9 +173,12 @@ extension SharedProviderUsage {
         return "\(Int((clamped * 100).rounded()))%"
     }
 
+    /// The long-window meter: weekly, or a monthly / N-day window on plans that report one.
     private func isWeeklySection(_ section: UsageSection) -> Bool {
-        section.title.localizedCaseInsensitiveContains("week")
-            || section.id.localizedCaseInsensitiveContains("week")
+        [section.title, section.id].contains { value in
+            let lowered = value.lowercased()
+            return lowered.contains("week") || lowered.contains("month") || lowered.hasSuffix("-day")
+        }
     }
 
     private func isSessionSection(_ section: UsageSection) -> Bool {
@@ -200,6 +203,26 @@ extension Sequence where Element == SharedProviderUsage {
             if left != right { return left < right }
             return lhs.id > rhs.id
         }
+    }
+
+    /// The reading a single-provider layout shows: the one closest to its limit
+    /// among current readings, falling back to the first in menu order.
+    ///
+    /// Providers are refreshed in one batch and stamped milliseconds apart, so
+    /// "newest" would be whichever request happened to finish last and the
+    /// featured provider would change on every refresh.
+    func featured(at now: Date) -> SharedProviderUsage? {
+        let all = Array(self)
+        let ranked = all.enumerated().compactMap { index, usage -> (index: Int, fraction: Double)? in
+            guard usage.freshness != .incompatible, !usage.windowEnded(at: now),
+                  let fraction = SharedProviderUsage.clamped(usage.primaryMeter?.fraction) else { return nil }
+            return (index, fraction)
+        }
+        let best = ranked.max { lhs, rhs in
+            if lhs.fraction != rhs.fraction { return lhs.fraction < rhs.fraction }
+            return lhs.index > rhs.index
+        }
+        return best.map { all[$0.index] } ?? all.first
     }
 
     func earliestReset(after now: Date) -> Date? {

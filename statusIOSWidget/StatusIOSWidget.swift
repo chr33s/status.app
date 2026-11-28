@@ -7,7 +7,7 @@ struct StatusIOSQuotaWidget: Widget {
             IOSQuotaWidgetView(entry: entry)
         }
         .configurationDisplayName("AI Quotas")
-        .description("Latest quota reading imported by Status on this iPhone. This widget does not collect usage.")
+        .description("Quota readings imported by Status on this iPhone. Small and Lock Screen sizes show the provider closest to its limit. This widget does not collect usage.")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -55,7 +55,7 @@ struct IOSQuotaWidgetView: View {
     }
 
     private var featured: SharedProviderUsage? {
-        providers.newestObserved()
+        providers.featured(at: entry.date)
     }
 
     private var small: some View {

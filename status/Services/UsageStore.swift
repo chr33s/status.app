@@ -1,7 +1,6 @@
 import Foundation
 import os
 import SwiftUI
-import WidgetKit
 
 private let log = Logger(subsystem: "app.status", category: "store")
 
@@ -28,6 +27,8 @@ final class UsageStore {
     @ObservationIgnored private let loadCredential: (Provider) async throws -> Credential?
     @ObservationIgnored private let fetchUsage: (Provider, Credential) async throws -> UsageSnapshot
     @ObservationIgnored let repository: QuotaRepository?
+    /// Widget hand-off used when there is no quota store to publish through.
+    @ObservationIgnored private let widgetSink: QuotaPublication.Sink
     /// Projection selected from the local store. Independent of `states`.
     private(set) var projectedScopes: [ProjectedScope] = []
     /// Account scope captured for the credential a request actually used.
@@ -47,30 +48,16 @@ final class UsageStore {
         fetchUsage: @escaping (Provider, Credential) async throws -> UsageSnapshot = {
             try await ProviderFactory.make($0).fetch(ProviderRequest(credential: $1))
         },
-        repository: QuotaRepository? = nil
+        repository: QuotaRepository? = nil,
+        storeOpenError: String? = nil,
+        widgetSink: @escaping QuotaPublication.Sink = QuotaPublication.widgetSink
     ) {
         self.settings = settings
         self.loadCredential = loadCredential
         self.fetchUsage = fetchUsage
-        var createdRepository = false
-        if let repository {
-            self.repository = repository
-        } else if !Self.isRunningUnitTests {
-            do {
-                self.repository = try QuotaRepository(
-                    storeURL: QuotaRepository.productionURL(),
-                    syncEnabled: settings.iCloudSyncEnabled,
-                    publishOnInit: false
-                )
-                createdRepository = true
-            } catch {
-                log.error("quota store open failed: \(error.localizedDescription, privacy: .public)")
-                self.storeOpenError = error.localizedDescription
-                self.repository = nil
-            }
-        } else {
-            self.repository = nil
-        }
+        self.repository = repository
+        self.storeOpenError = storeOpenError
+        self.widgetSink = widgetSink
         // Seed as loading without touching the Keychain/disk on the main thread;
         // the first refresh resolves real state asynchronously.
         for provider in Provider.allCases where settings.isEnabled(provider) {
@@ -80,13 +67,25 @@ final class UsageStore {
             selected = first
         }
         wireRepository()
-        if createdRepository {
-            publishToWidgets()
-        }
     }
 
-    private static var isRunningUnitTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    /// The store the running app uses: opens the on-disk quota store and publishes
+    /// what it holds. Every dependency is passed in, so nothing here or in
+    /// `QuotaRepository` checks whether it is running under a test.
+    static func live(settings: AppSettings = .shared) -> UsageStore {
+        do {
+            let repository = try QuotaRepository(
+                storeURL: QuotaRepository.productionURL(),
+                syncEnabled: settings.iCloudSyncEnabled,
+                publishOnInit: false
+            )
+            let store = UsageStore(settings: settings, repository: repository)
+            store.publishToWidgets()
+            return store
+        } catch {
+            log.error("quota store open failed: \(error.localizedDescription, privacy: .public)")
+            return UsageStore(settings: settings, storeOpenError: error.localizedDescription)
+        }
     }
 
     private func wireRepository() {
@@ -172,8 +171,10 @@ final class UsageStore {
             }
             reload(provider)
         } else {
-            refreshTasks[provider]?.cancel()
-            refreshTasks[provider] = nil
+            // An in-flight refresh is left to finish and stays registered.
+            // Cancelling can abort a refresh-token exchange after the server has
+            // already rotated the single-use token, which logs the CLI out. Keeping
+            // the registration makes a re-enable wait for it instead of overlapping.
             if selected == provider {
                 selected = enabledProviders.first(where: { state(for: $0).isConfigured })
                     ?? enabledProviders.first
@@ -200,6 +201,7 @@ final class UsageStore {
             }
         }
         lastRefresh = Date()
+        repository?.retryAccountLookupIfNeeded()
         autoSelectFirstConfigured()
         publishToWidgets()
     }
@@ -222,8 +224,7 @@ final class UsageStore {
                 needsAttention: state.needsAttention
             )
         }
-        SharedUsage.write(SharedUsagePayload(updatedAt: Date(), providers: providers))
-        WidgetCenter.shared.reloadTimelines(ofKind: SharedUsage.widgetKind)
+        widgetSink(SharedUsagePayload(updatedAt: Date(), providers: providers))
     }
 
     private func makeWidgetPayload(from scopes: [ProjectedScope]) -> SharedUsagePayload {

@@ -100,6 +100,21 @@ enum QuotaStoreError: Error, Equatable {
 /// A generation stamp drops writes queued for a previous iCloud account.
 @MainActor
 final class QuotaPublication {
+    /// Receives every payload that should reach the widgets.
+    typealias Sink = @MainActor (SharedUsagePayload) -> Void
+
+    /// Writes the App Group JSON and reloads the widget timelines.
+    static let widgetSink: Sink = { payload in
+        SharedUsage.write(payload)
+        WidgetCenter.shared.reloadTimelines(ofKind: SharedUsage.widgetKind)
+    }
+
+    private let sink: Sink
+
+    init(sink: @escaping Sink = QuotaPublication.widgetSink) {
+        self.sink = sink
+    }
+
     private(set) var generation: UInt64 = 0
     private(set) var payload: SharedUsagePayload?
     /// Number of actual writes / timeline reloads emitted by `publish`.
@@ -116,8 +131,7 @@ final class QuotaPublication {
         lastPublishedProviders = normalized
         self.payload = stamped
         publishCount += 1
-        SharedUsage.write(stamped)
-        WidgetCenter.shared.reloadTimelines(ofKind: SharedUsage.widgetKind)
+        sink(stamped)
         return stamped
     }
 
@@ -128,8 +142,7 @@ final class QuotaPublication {
         let empty = SharedUsagePayload(updatedAt: Date(), providers: [])
         payload = empty
         lastPublishedProviders = nil
-        SharedUsage.write(empty)
-        WidgetCenter.shared.reloadTimelines(ofKind: SharedUsage.widgetKind)
+        sink(empty)
         return generation
     }
 
@@ -198,6 +211,8 @@ enum ICloudUserIdentity: Equatable, Sendable {
 /// The database file lives in Application Support, not in an iCloud Drive folder.
 /// Each iCloud account uses its own store file under `accounts/<id>/`, so switching
 /// iCloud users never renames an open SQLite database and never deletes cloud records.
+/// Once an account store exists it stays the open file whether sync is on or off;
+/// the toggle only decides whether that file mirrors to CloudKit.
 @MainActor
 final class QuotaRepository {
     private(set) var configuration: ModelConfiguration
@@ -213,7 +228,15 @@ final class QuotaRepository {
     let installationID: String
     let originEpoch: UUID
     let deviceLabel: String
-    let publication = QuotaPublication()
+    let publication: QuotaPublication
+    /// CloudKit container the store mirrors to. Nil never contacts CloudKit:
+    /// the store stays local and the iCloud user is whatever `accountIdentity` reports.
+    let cloudContainerIdentifier: String?
+    /// Readings older than this, with no window still open, leave the projection.
+    let retirementAge: TimeInterval?
+    /// Base delay before another iCloud user lookup after an inconclusive one.
+    /// Doubles per attempt up to 16 times. Nil disables the timer.
+    var identityRetryDelay: Duration?
 
     /// The SQLite file currently open in this repository.
     private(set) var activeStoreURL: URL
@@ -234,6 +257,10 @@ final class QuotaRepository {
     private var pendingGeneration: UInt64 = 0
     private var accountObserver: NSObjectProtocol? = nil
     private var accountChangeTask: Task<Void, Never>? = nil
+    /// The last lookup could not tell who is signed in to iCloud.
+    private var identityUnresolved = false
+    private var identityRetryTask: Task<Void, Never>? = nil
+    private var identityRetryAttempt = 0
     private var observationTicket: ObservationTicket? = nil
     private var resultsObserver: ResultsObserver<QuotaObservation, Never>?
     private var openGeneration = 0
@@ -257,11 +284,15 @@ final class QuotaRepository {
         syncEnabled: Bool,
         url: URL,
         allowsSave: Bool,
-        nameSuffix: String = ""
+        nameSuffix: String = "",
+        cloudContainerIdentifier: String? = QuotaSync.containerIdentifier
     ) -> ModelConfiguration {
-        let database: ModelConfiguration.CloudKitDatabase = syncEnabled
-            ? .private(QuotaSync.containerIdentifier)
-            : .none
+        let database: ModelConfiguration.CloudKitDatabase
+        if syncEnabled, let cloudContainerIdentifier {
+            database = .private(cloudContainerIdentifier)
+        } else {
+            database = .none
+        }
         return ModelConfiguration(
             configurationName(for: url) + nameSuffix,
             schema: Schema(versionedSchema: QuotaSchemaV1.self),
@@ -286,19 +317,29 @@ final class QuotaRepository {
         allowsSave: Bool = true,
         prunesRetention: Bool = true,
         publishOnInit: Bool = true,
-        deviceLabel: String? = nil
+        deviceLabel: String? = nil,
+        cloudContainerIdentifier: String? = QuotaSync.containerIdentifier,
+        retirementAge: TimeInterval? = QuotaProjection.defaultRetirementAge,
+        publicationSink: @escaping QuotaPublication.Sink = QuotaPublication.widgetSink
     ) throws {
         // Open local-only first. A private CloudKit container is attached only
         // after the user record is known, so the previous account's file is not
-        // what the next account mirrors. Tests never open `.private`.
+        // what the next account mirrors.
         self.baseStoreURL = storeURL
+        self.cloudContainerIdentifier = cloudContainerIdentifier
+        self.retirementAge = retirementAge
+        self.publication = QuotaPublication(sink: publicationSink)
+        self.identityRetryDelay = cloudContainerIdentifier == nil ? nil : .seconds(60)
         self.allowsSave = allowsSave
         self.syncEnabled = syncEnabled
         self.prunesRetention = prunesRetention
         self.defaults = defaults
         let initialOwner = Self.loadMirrorOwner(defaults: defaults)
+        // The account store, once adopted, is the open file with sync on or off.
+        // Choosing by the toggle would hide every reading collected under the
+        // other setting.
         let initialURL: URL
-        if syncEnabled, initialOwner != .unassigned {
+        if initialOwner != .unassigned {
             initialURL = Self.accountStoreURL(base: storeURL, owner: initialOwner)
         } else {
             initialURL = storeURL
@@ -310,13 +351,18 @@ final class QuotaRepository {
         let origin = Self.loadOrigin(defaults: defaults)
         self.installationID = origin.installationID
         self.originEpoch = origin.epoch
-        self.accountIdentity = Self.isRunningUnitTests
-            ? { .unknown }
-            : { await Self.cloudKitUserIdentity() }
+        if let cloudContainerIdentifier {
+            self.accountIdentity = { await Self.cloudKitUserIdentity(cloudContainerIdentifier) }
+        } else {
+            self.accountIdentity = { .unknown }
+        }
         try openStore(at: initialURL, syncsWithCloud: false)
+        if initialURL != storeURL {
+            mergeBaseStoreOnce()
+        }
         if syncEnabled {
             observeAccountChanges()
-            if !Self.isRunningUnitTests {
+            if cloudContainerIdentifier != nil {
                 _ = enqueueAccountChange()
             }
         }
@@ -325,10 +371,6 @@ final class QuotaRepository {
         } else {
             refreshProjectedScopesWithoutPublishing()
         }
-    }
-
-    private static var isRunningUnitTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
     func storedValues() -> [QuotaObservationValue] {
@@ -388,8 +430,20 @@ final class QuotaRepository {
         await enqueueAccountChange().value
     }
 
+    /// Looks the iCloud user up again when the last lookup was inconclusive
+    /// (offline at launch, account temporarily unavailable). Callers use natural
+    /// moments: a scheduled refresh on the Mac, returning to the foreground on iOS.
+    func retryAccountLookupIfNeeded() {
+        guard syncEnabled, identityUnresolved else { return }
+        _ = enqueueAccountChange()
+    }
+
     func publishCurrent() {
         applyProjected(generation: publication.generation)
+    }
+
+    private func project(_ values: [QuotaObservationValue]) -> [ProjectedScope] {
+        QuotaProjection.project(values, now: Date(), retirementAge: retirementAge)
     }
 
     private func insertAndSave(_ value: QuotaObservationValue) throws {
@@ -453,7 +507,7 @@ final class QuotaRepository {
 
     private func refreshProjectedScopesWithoutPublishing() {
         let values = storedValues()
-        projectedScopes = QuotaProjection.project(values, now: Date())
+        projectedScopes = project(values)
     }
 
     /// Projects whatever the open store file contains. Rows belonging to another
@@ -462,7 +516,7 @@ final class QuotaRepository {
         guard generation == publication.generation, !suppressObserverPublishes else { return }
         let shouldPrune = allowsSave && prunesRetention
         let values = (shouldPrune ? (try? enforceRetention()) : nil) ?? storedValues()
-        let scopes = QuotaProjection.project(values, now: Date())
+        let scopes = project(values)
         projectedScopes = scopes
         let payload = onProjected?(scopes) ?? SharedUsagePayload.fromProjection(
             scopes,
@@ -533,6 +587,7 @@ final class QuotaRepository {
         static let epoch = "quotaOriginEpoch"
         static let sequence = "quotaOriginSequence"
         static let mirrorOwner = "quotaMirroredUserRecordName"
+        static let baseMerged = "quotaBaseStoreMerged"
     }
 
     @discardableResult
@@ -551,9 +606,16 @@ final class QuotaRepository {
         let identity = await accountIdentity()
         defer { accountEvents += 1 }
         guard identity != .unknown else {
+            // Not terminal: the network or the account may simply not be ready yet.
+            identityUnresolved = true
             updateSyncAvailability(accountIsAvailable: false)
+            scheduleIdentityRetry()
             return
         }
+        identityUnresolved = false
+        identityRetryAttempt = 0
+        identityRetryTask?.cancel()
+        identityRetryTask = nil
         let owner = mirrorOwner
         if shouldDetach(owner: owner, identity: identity) {
             do {
@@ -589,6 +651,48 @@ final class QuotaRepository {
         }
     }
 
+    private func scheduleIdentityRetry() {
+        guard let base = identityRetryDelay, identityRetryTask == nil else { return }
+        let delay = base * (1 << min(identityRetryAttempt, 4))
+        identityRetryAttempt += 1
+        identityRetryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled else { return }
+            self.identityRetryTask = nil
+            self.retryAccountLookupIfNeeded()
+        }
+    }
+
+    /// Copies rows left in the base store into the open account store, once.
+    /// Earlier versions wrote to the base store whenever sync was off, so those
+    /// readings were never mirrored after sync was turned back on.
+    private func mergeBaseStoreOnce() {
+        guard allowsSave, !defaults.bool(forKey: OriginKey.baseMerged) else { return }
+        guard FileManager.default.fileExists(atPath: baseStoreURL.path) else {
+            defaults.set(true, forKey: OriginKey.baseMerged)
+            return
+        }
+        do {
+            let configuration = Self.makeConfiguration(
+                syncEnabled: false,
+                url: baseStoreURL,
+                allowsSave: allowsSave,
+                nameSuffix: "#merge"
+            )
+            let base = try ModelContainer(
+                for: Schema(versionedSchema: QuotaSchemaV1.self),
+                configurations: configuration
+            )
+            let rows = try base.mainContext.fetch(FetchDescriptor<QuotaObservation>()).map { $0.snapshotValue() }
+            for row in rows {
+                try? insertAndSave(row)
+            }
+            defaults.set(true, forKey: OriginKey.baseMerged)
+        } catch {
+            // Left unset so the next launch tries again.
+        }
+    }
+
     /// True only when the user record is different from the file's owner.
     /// The same record, an unknown lookup, and the first adoption are not switches.
     private func shouldDetach(owner: MirrorOwner, identity: ICloudUserIdentity) -> Bool {
@@ -609,16 +713,19 @@ final class QuotaRepository {
     private func adoptUnassignedStore(for identity: ICloudUserIdentity) async throws {
         let targetOwner = identity.mirrorOwner
         let targetURL = Self.accountStoreURL(base: baseStoreURL, owner: targetOwner)
-        let seedRows = storedValues()
         suppressObserverPublishes = true
         defer { suppressObserverPublishes = false }
-        try await reopenStore(at: targetURL, syncsWithCloud: false)
+        await quiesceObservers()
+        // Read after the suspension so a save that landed during it is adopted too.
+        let seedRows = storedValues()
+        try reopenStoreSync(at: targetURL, syncsWithCloud: false)
         if allowsSave && !seedRows.isEmpty {
             for row in seedRows {
                 try? insertAndSave(row)
             }
         }
         mirrorOwner = targetOwner
+        defaults.set(true, forKey: OriginKey.baseMerged)
         suppressObserverPublishes = false
         publishCurrent()
     }
@@ -630,7 +737,8 @@ final class QuotaRepository {
         let targetURL = Self.accountStoreURL(base: baseStoreURL, owner: targetOwner)
         suppressObserverPublishes = true
         defer { suppressObserverPublishes = false }
-        try await reopenStore(at: targetURL, syncsWithCloud: false)
+        await quiesceObservers()
+        try reopenStoreSync(at: targetURL, syncsWithCloud: false)
         mirrorOwner = targetOwner
         projectedScopes = []
         publication.invalidate()
@@ -642,30 +750,28 @@ final class QuotaRepository {
     }
 
     private func ensurePrivateCloud(for identity: ICloudUserIdentity) throws {
-        guard syncEnabled, !Self.isRunningUnitTests, case .user = identity, !isCloudSynced else { return }
+        guard syncEnabled, cloudContainerIdentifier != nil, case .user = identity, !isCloudSynced else { return }
         try reopenStoreSync(at: activeStoreURL, syncsWithCloud: true)
         applyProjected(generation: publication.generation)
     }
 
-    /// Suspends observer publishes, closes the current container, and opens `url`.
-    /// Restores the previous store on failure so the repository never stays detached.
-    private func reopenStore(at url: URL, syncsWithCloud: Bool) async throws {
-        let previousURL = activeStoreURL
-        let wasSuppressed = suppressObserverPublishes
-        suppressObserverPublishes = true
-        defer { suppressObserverPublishes = wasSuppressed }
+    /// Stops observing the open store and lets callbacks already queued on the main
+    /// actor run. The container stays open across the suspension: a provider refresh
+    /// that finishes here still has a store to save into. Closing and reopening then
+    /// happen in one synchronous step (`reopenStoreSync`), so `container` is never
+    /// observed closed.
+    private func quiesceObservers() async {
         publishTask?.cancel()
         publishTask = nil
-        releaseStoreWithoutWaiting()
+        observationTicket = nil
+        resultsObserver = nil
         await Task.yield()
-        do {
-            try openStore(at: url, syncsWithCloud: syncsWithCloud)
-        } catch {
-            try? openStore(at: previousURL, syncsWithCloud: false)
-            throw error
-        }
+        // A save during the suspension turns publishes back on.
+        suppressObserverPublishes = true
     }
 
+    /// Closes the current container and opens `url` without suspending.
+    /// Restores the previous store on failure so the repository never stays detached.
     private func reopenStoreSync(at url: URL, syncsWithCloud: Bool) throws {
         let previousURL = activeStoreURL
         let wasSuppressed = suppressObserverPublishes
@@ -686,12 +792,13 @@ final class QuotaRepository {
             withIntermediateDirectories: true
         )
         openGeneration += 1
-        let useCloud = syncsWithCloud && syncEnabled && !Self.isRunningUnitTests
+        let useCloud = syncsWithCloud && syncEnabled && cloudContainerIdentifier != nil
         let configuration = Self.makeConfiguration(
             syncEnabled: useCloud,
             url: url,
             allowsSave: allowsSave,
-            nameSuffix: "#\(openGeneration)"
+            nameSuffix: "#\(openGeneration)",
+            cloudContainerIdentifier: cloudContainerIdentifier
         )
         let schema = Schema(versionedSchema: QuotaSchemaV1.self)
         let opened = try ModelContainer(for: schema, configurations: configuration)
@@ -769,8 +876,8 @@ final class QuotaRepository {
         }
     }
 
-    private static func cloudKitUserIdentity() async -> ICloudUserIdentity {
-        guard let container = CloudKitAccess.open(QuotaSync.containerIdentifier) else { return .unknown }
+    private static func cloudKitUserIdentity(_ identifier: String) async -> ICloudUserIdentity {
+        guard let container = CloudKitAccess.open(identifier) else { return .unknown }
         do {
             let status = try await container.accountStatus()
             switch status {

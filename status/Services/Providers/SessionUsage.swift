@@ -38,19 +38,38 @@ enum SessionUsage {
         return matched ? total : nil
     }
 
+    /// Meter title for a rate-limit window of `seconds`: Session under a day,
+    /// Weekly up to about a week, Monthly around a month, otherwise the length
+    /// in days. A monthly limit is never labelled Weekly.
+    static func windowTitle(seconds: Double) -> String {
+        let day = 24.0 * 3_600
+        if seconds < day { return "Session" }
+        if seconds <= 8 * day { return "Weekly" }
+        if seconds >= 28 * day, seconds <= 31 * day { return "Monthly" }
+        return "\(Int((seconds / day).rounded()))-Day"
+    }
+
+    /// Short window length such as `90m`, `5h` or `30d`.
+    static func windowLength(seconds: Double) -> String {
+        let hours = seconds / 3_600
+        if hours < 2 { return "\(Int((seconds / 60).rounded()))m" }
+        if hours < 48 { return "\(Int(hours.rounded()))h" }
+        return "\(Int((hours / 24).rounded()))d"
+    }
+
     /// Builds a meter from a rate-limit "window" object of the shape returned
     /// by Codex's `wham/usage`:
     /// `{ used_percent, limit_window_seconds, reset_after_seconds, reset_at }`.
-    /// The title is Session for windows under a day and Weekly otherwise;
-    /// `fallbackTitle` applies when the window length is absent. A zero-length
-    /// window is the backend's "no such limit" placeholder and yields nil.
+    /// The title comes from the window length (`windowTitle`); `fallbackTitle`
+    /// applies when the length is absent. A zero-length window is the
+    /// backend's "no such limit" placeholder and yields nil.
     static func windowSection(_ json: JSON, fallbackTitle: String, now: Date = Date()) -> UsageSection? {
         guard let percent = json["used_percent"].double else { return nil }
         let seconds = json["limit_window_seconds"].double
         if let seconds, seconds <= 0 { return nil }
         let fraction = min(max(percent / 100, 0), 1)
         var section = UsageSection(
-            title: seconds.map { $0 < 24 * 3_600 ? "Session" : "Weekly" } ?? fallbackTitle,
+            title: seconds.map(windowTitle(seconds:)) ?? fallbackTitle,
             fraction: fraction,
             leading: Format.percentUsed(fraction),
             trailing: nil

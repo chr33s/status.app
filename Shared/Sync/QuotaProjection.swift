@@ -17,9 +17,16 @@ struct ProjectedScope: Sendable, Equatable, Identifiable {
 
     var id: String { "\(providerID)|\(accountScopeKey)" }
 
-    var peakFraction: Double? {
+    var peakFraction: Double? { peakFraction(at: Date()) }
+
+    /// Highest fill among meters whose window is still open. A percentage from a
+    /// window that has ended is no longer the account's usage.
+    func peakFraction(at now: Date) -> Double? {
         guard freshness != .incompatible else { return nil }
-        return payload?.meters.compactMap(\.fraction).max()
+        return payload?.meters
+            .filter { meter in meter.resetAt.map { $0 > now } ?? true }
+            .compactMap(\.fraction)
+            .max()
     }
 
     /// Rebuilds display meters from the stored payload. Countdowns use `now` on this device.
@@ -49,12 +56,69 @@ enum QuotaProjection {
     /// Device clocks more than this far ahead of the reader are not ordering times.
     static let futureSkewLimit: TimeInterval = 10 * 60
 
-    static func project(_ observations: [QuotaObservationValue], now: Date) -> [ProjectedScope] {
-        let groups = Dictionary(grouping: observations) { "\($0.providerID)\n\($0.accountScopeKey)" }
-        return groups.values.compactMap { projectGroup($0, now: now) }.sorted { lhs, rhs in
-            if lhs.providerID != rhs.providerID { return lhs.providerID < rhs.providerID }
-            return lhs.accountScopeKey < rhs.accountScopeKey
+    /// A reading this old with no window still open describes an account or a Mac
+    /// that stopped reporting (logged out, retired, reinstalled).
+    static let defaultRetirementAge: TimeInterval = 14 * 24 * 3_600
+
+    static func project(
+        _ observations: [QuotaObservationValue],
+        now: Date,
+        retirementAge: TimeInterval? = defaultRetirementAge
+    ) -> [ProjectedScope] {
+        let live = withoutSuperseded(observations, now: now)
+        let groups = Dictionary(grouping: live) { "\($0.providerID)\n\($0.accountScopeKey)" }
+        return groups.values
+            .compactMap { projectGroup($0, now: now) }
+            .filter { !isRetired($0, now: now, retirementAge: retirementAge) }
+            .sorted { lhs, rhs in
+                if lhs.providerID != rhs.providerID { return lhs.providerID < rhs.providerID }
+                return lhs.accountScopeKey < rhs.accountScopeKey
+            }
+    }
+
+    /// One installation reads one account per provider at a time. Once it has
+    /// published under another scope (an account switch, or an unresolved scope
+    /// that later resolved), its readings for the earlier scope describe a login
+    /// it no longer has, so they leave the projection. Readings other
+    /// installations made for that scope are kept.
+    private static func withoutSuperseded(
+        _ observations: [QuotaObservationValue],
+        now: Date
+    ) -> [QuotaObservationValue] {
+        struct Source: Hashable {
+            var providerID: String
+            var installation: String
         }
+        var newest: [Source: QuotaObservationValue] = [:]
+        for observation in observations where orderingDate(observation, now: now) != nil {
+            let source = Source(providerID: observation.providerID, installation: observation.originInstallationID)
+            if let existing = newest[source], !isStrictlyLater(observation, than: existing) { continue }
+            newest[source] = observation
+        }
+        return observations.filter { observation in
+            let source = Source(providerID: observation.providerID, installation: observation.originInstallationID)
+            guard let current = newest[source], current.accountScopeKey != observation.accountScopeKey else {
+                return true
+            }
+            // A tie is not evidence of a switch, so both scopes stay.
+            return !isStrictlyLater(current, than: observation)
+        }
+    }
+
+    /// Order of two readings from one installation: its own sequence within an
+    /// epoch, its own clock across epochs. Equal positions are not ordered.
+    private static func isStrictlyLater(_ lhs: QuotaObservationValue, than rhs: QuotaObservationValue) -> Bool {
+        if lhs.originEpoch == rhs.originEpoch {
+            return lhs.originSequence > rhs.originSequence
+        }
+        return lhs.observedAt > rhs.observedAt
+    }
+
+    private static func isRetired(_ scope: ProjectedScope, now: Date, retirementAge: TimeInterval?) -> Bool {
+        guard let retirementAge, let observedAt = scope.observedAt,
+              now.timeIntervalSince(observedAt) > retirementAge else { return false }
+        let resets = scope.payload?.meters.compactMap(\.resetAt) ?? []
+        return !resets.contains { $0 > now }
     }
 
     private struct Decoded {
@@ -234,6 +298,8 @@ enum QuotaProjection {
 }
 
 /// Keeps a short history per source without dropping the only reading from an offline source.
+/// Rows are not deleted for age: `QuotaProjection` stops showing a scope that was
+/// superseded or stopped reporting, and the rows stay bounded per stream.
 enum QuotaRetention {
     static let maxPerStream = 8
 

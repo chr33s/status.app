@@ -23,7 +23,8 @@ struct UsageStoreTests {
             fetchUsage: { _, _ in
                 if reads == 1 { await withCheckedContinuation { release = $0 } }
                 return .notice(plan: nil, "read \(reads)")
-            }
+            },
+            widgetSink: { _ in }
         )
         let first = Task { await store.refresh(.grok) }
         while release == nil { await Task.yield() }
@@ -58,7 +59,8 @@ struct UsageStoreTests {
                     return .notice(plan: token, token)
                 }
                 return .notice(plan: nil, "")
-            }
+            },
+            widgetSink: { _ in }
         )
 
         let autoRefresh = Task { await store.refreshAll() }
@@ -85,7 +87,8 @@ struct UsageStoreTests {
             fetchUsage: { _, _ in
                 if shouldFail { throw URLError(.timedOut) }
                 return .notice(plan: "test", "last good usage")
-            }
+            },
+            widgetSink: { _ in }
         )
         await store.refresh(.grok)
         shouldFail = true
@@ -105,7 +108,8 @@ struct UsageStoreTests {
                 var snapshot = UsageSnapshot(planName: "Pro")
                 snapshot.sections = [UsageSection(title: "Session", fraction: provider == .codex ? 0.9 : 0.4, leading: "")]
                 return snapshot
-            }
+            },
+            widgetSink: { _ in }
         )
 
         store.setEnabled(false, for: .codex)

@@ -72,8 +72,9 @@ enum OTelSetup {
     private static func configureClaude(endpoint: String) throws {
         try withClaudeSettings { file in
             // An existing file that doesn't parse is left alone rather than clobbered.
+            // A symlink whose target can't be read counts as existing.
             let existing = readJSON(file)
-            if FileManager.default.fileExists(atPath: file.path), existing == nil {
+            if SecurityScopedAccess.itemExists(at: file), existing == nil {
                 throw CocoaError(.fileReadCorruptFile)
             }
             var root = existing ?? [:]
@@ -99,7 +100,7 @@ enum OTelSetup {
 
     private static func revertClaude() throws {
         try withClaudeSettings { file in
-            guard FileManager.default.fileExists(atPath: file.path) else { return }
+            guard SecurityScopedAccess.itemExists(at: file) else { return }
             guard var root = readJSON(file) else { throw CocoaError(.fileReadCorruptFile) }
             guard let existingEnv = root["env"] else { return }
             guard var env = existingEnv as? [String: Any] else { throw CocoaError(.fileReadCorruptFile) }
@@ -156,6 +157,6 @@ enum OTelSetup {
 
     private static func writeJSON(_ object: [String: Any], to url: URL) throws {
         let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: url, options: .atomic)
+        try SecurityScopedAccess.write(data, to: url)
     }
 }

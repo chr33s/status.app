@@ -55,7 +55,8 @@ enum OTelMetricsParser {
                 case .cache: usage.cacheTokens += value
                 case .unknown: usage.inputTokens += value
                 }
-            } else if name.contains("request") {
+            } else if name.contains("request"), !name.contains("pull_request") {
+                // `claude_code.pull_request.count` counts PRs, not API requests.
                 usage.requests += value
             }
         }

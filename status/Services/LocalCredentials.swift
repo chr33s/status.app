@@ -296,14 +296,27 @@ enum LocalCredentials {
     /// item prompts again once the CLI has rotated it — see
     /// `readKeychainItemViaSecurityTool`), so reads are kept to launch and
     /// refresh-token failure.
+    ///
+    /// Two locks: `keychainReadLock` is held for a whole read, which can wait
+    /// on the `security` tool or a consent dialog. `keychainLock` only guards
+    /// the cached values and is never held across a read, so `resetCache` on
+    /// the main actor cannot block behind a dialog.
+    private static let keychainReadLock = NSLock()
     private static let keychainLock = NSLock()
-    private static var keychainCache: [Provider: Any] = [:]
+    private static var keychainCache: [Provider: Any] = [:] {
+        didSet { keychainCacheVersion &+= 1 }
+    }
+    /// Bumped on every cache change, so a read that a reset overtook is not cached.
+    private static var keychainCacheVersion: UInt64 = 0
 
     private static func cachedKeychain<T>(for provider: Provider, load: () -> T?) -> T? {
-        keychainLock.withLock {
-            if let cached = keychainCache[provider] as? T { return cached }
+        keychainReadLock.withLock {
+            let (cached, version) = keychainLock.withLock { (keychainCache[provider] as? T, keychainCacheVersion) }
+            if let cached { return cached }
             guard let loaded = load() else { return nil }
-            keychainCache[provider] = loaded
+            keychainLock.withLock {
+                if keychainCacheVersion == version { keychainCache[provider] = loaded }
+            }
             return loaded
         }
     }
@@ -573,25 +586,63 @@ enum LocalCredentials {
     private static func ghHostsToken() throws -> (String, String?)? {
         guard let data = try readData("hosts.yml", in: .githubConfig),
               let text = String(data: data, encoding: .utf8) else { return nil }
+        return parseGHHosts(text)
+    }
+
+    /// Reads the active login from the `github.com` block. Only keys directly
+    /// under the host count: with several accounts gh also lists every login
+    /// under `users:`, and a nested `oauth_token` there belongs to whichever
+    /// account that entry names. When the host has no token of its own, the
+    /// entry under `users:` for the active `user` is used.
+    static func parseGHHosts(_ text: String) -> (String, String?)? {
+        func value(_ line: String, after key: String) -> String {
+            line.dropFirst(key.count).trimmingCharacters(in: .whitespaces)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+        }
         var inGitHub = false
+        var hostIndent: Int?
         var token: String?
         var user: String?
+        var inUsers = false
+        var nestedUser: String?
+        var nestedIndent: Int?
+        var nestedTokens: [String: String] = [:]
         for rawLine in text.split(whereSeparator: \.isNewline) {
             let line = String(rawLine)
-            if !line.hasPrefix(" ") && line.contains(":") {
-                inGitHub = line.hasPrefix("github.com:")
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            let indent = line.prefix { $0 == " " || $0 == "\t" }.count
+            if indent == 0 {
+                inGitHub = trimmed.hasPrefix("github.com:")
+                hostIndent = nil
+                inUsers = false
                 continue
             }
             guard inGitHub else { continue }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("oauth_token:") {
-                token = trimmed.dropFirst("oauth_token:".count).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix("user:") {
-                user = trimmed.dropFirst("user:".count).trimmingCharacters(in: .whitespaces)
+            let direct = hostIndent ?? indent
+            hostIndent = direct
+            if indent == direct {
+                inUsers = trimmed == "users:"
+                nestedUser = nil
+                nestedIndent = nil
+                if trimmed.hasPrefix("oauth_token:") {
+                    token = value(trimmed, after: "oauth_token:")
+                } else if trimmed.hasPrefix("user:") {
+                    user = value(trimmed, after: "user:")
+                }
+            } else if inUsers {
+                let level = nestedIndent ?? indent
+                nestedIndent = level
+                if indent == level, trimmed.hasSuffix(":") {
+                    nestedUser = String(trimmed.dropLast())
+                } else if indent > level, let nestedUser, trimmed.hasPrefix("oauth_token:") {
+                    nestedTokens[nestedUser] = value(trimmed, after: "oauth_token:")
+                }
             }
         }
-        guard let token, !token.isEmpty else { return nil }
-        return (token, user)
+        if let token, !token.isEmpty { return (token, user) }
+        if let user, let nested = nestedTokens[user], !nested.isEmpty { return (nested, user) }
+        return nil
     }
 
     // MARK: Refresh
@@ -736,7 +787,7 @@ enum LocalCredentials {
             default: throw CocoaError(.fileWriteUnknown)
             }
             let data = try JSONSerialization.data(withJSONObject: merged, options: .prettyPrinted)
-            try data.write(to: file, options: .atomic)
+            try SecurityScopedAccess.write(data, to: file)
             current.access = updated.access
             current.refresh = updated.refresh
             current.raw = merged
