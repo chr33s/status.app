@@ -32,15 +32,11 @@ struct QuotaGridView: View {
         .widgetURL(URL(string: "status://open"))
     }
 
-    /// Source, age, and a locally formatted reset. The dates in the payload are absolute.
+    /// Medium only: a locally formatted reset and the data source. The dates in the payload are absolute.
     @ViewBuilder
     private func provenance(_ providers: [SharedProviderUsage], at now: Date) -> some View {
-        let newest = providers.newestObserved()
         let reset = providers.earliestReset(after: now)
         VStack(spacing: 1) {
-            if let newest {
-                Text(newest.provenanceLine(at: now))
-            }
             if family == .systemMedium {
                 if let reset {
                     Text(Format.resetCountdown(to: reset, now: now))

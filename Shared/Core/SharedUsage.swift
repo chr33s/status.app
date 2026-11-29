@@ -156,12 +156,6 @@ extension SharedProviderUsage {
         Self.accountCaption(for: accountScopeKey)
     }
 
-    func provenanceLine(at now: Date = Date()) -> String {
-        let who = originLabel.map { "From \($0)" } ?? provider.displayName
-        guard let observedAt else { return who }
-        return "\(who) · \(Format.updated(observedAt, now: now))"
-    }
-
     func windowEnded(at now: Date) -> Bool {
         if freshness == .expiredWindow { return true }
         let resets = sections.compactMap(\.resetAt)
@@ -196,15 +190,6 @@ extension SharedProviderUsage {
 }
 
 extension Sequence where Element == SharedProviderUsage {
-    func newestObserved() -> SharedProviderUsage? {
-        self.max { lhs, rhs in
-            let left = lhs.observedAt ?? .distantPast
-            let right = rhs.observedAt ?? .distantPast
-            if left != right { return left < right }
-            return lhs.id > rhs.id
-        }
-    }
-
     /// The reading a single-provider layout shows: the one closest to its limit
     /// among current readings, falling back to the first in menu order.
     ///

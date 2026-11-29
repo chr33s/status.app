@@ -38,6 +38,12 @@ struct ProviderDetailView: View {
             case .loaded(let snapshot):
                 if presentation.readings.isEmpty {
                     loaded(snapshot)
+                } else if readingsFollowHeader {
+                    // Tighter than the panel spacing so the origin line reads as part of the header.
+                    VStack(alignment: .leading, spacing: 6) {
+                        loadedHeader(snapshot: snapshot)
+                        storedReadings
+                    }
                 } else {
                     loadedHeader(snapshot: snapshot)
                 }
@@ -50,7 +56,9 @@ struct ProviderDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            storedReadings
+            if !readingsFollowHeader {
+                storedReadings
+            }
 
             if presentation.syncStatus != SyncAvailability.off.statusText {
                 Text(presentation.syncStatus)
@@ -65,6 +73,13 @@ struct ProviderDetailView: View {
     }
 
     // MARK: Stored readings
+
+    /// Loaded with saved readings and nothing to report in between: the readings
+    /// sit directly under the header instead of after the persistence warning.
+    private var readingsFollowHeader: Bool {
+        guard case .loaded = state else { return false }
+        return !presentation.readings.isEmpty && presentation.persistenceFailure == nil
+    }
 
     /// Readings from this Mac's store, including ones collected on another device.
     /// Local sign-in state above does not remove them.
