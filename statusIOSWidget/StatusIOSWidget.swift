@@ -7,7 +7,7 @@ struct StatusIOSQuotaWidget: Widget {
             IOSQuotaWidgetView(entry: entry)
         }
         .configurationDisplayName("AI Quotas")
-        .description("Quota readings imported by Status on this iPhone. Small and Lock Screen sizes show the provider closest to its limit. This widget does not collect usage.")
+        .description("Quota readings imported by Status on this iPhone. Home Screen sizes show a ring per provider; Lock Screen sizes show the provider closest to its limit. This widget does not collect usage.")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -37,8 +37,6 @@ struct IOSQuotaWidgetView: View {
     @ViewBuilder
     private var content: some View {
         switch family {
-        case .systemMedium:
-            medium
         case .accessoryCircular:
             circular
         case .accessoryRectangular:
@@ -46,7 +44,11 @@ struct IOSQuotaWidgetView: View {
         case .accessoryInline:
             inline
         default:
-            small
+            QuotaGridView(
+                entry: entry,
+                emptyMessage: "Open Status on this iPhone. This widget does not collect usage.",
+                mediumFootnote: "Latest imported reading · Status on your Mac collects usage"
+            )
         }
     }
 
@@ -56,90 +58,6 @@ struct IOSQuotaWidgetView: View {
 
     private var featured: SharedProviderUsage? {
         providers.featured(at: entry.date)
-    }
-
-    private var small: some View {
-        Group {
-            if let usage = featured {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        brand(usage, size: 14)
-                        Text(usage.provider.displayName)
-                            .font(.headline)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    if let account = usage.accountCaption {
-                        Text(account)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    if usage.freshness == .incompatible {
-                        Spacer(minLength: 0)
-                        Text("Update Status to view this reading.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    } else {
-                        QuotaRingStack(
-                            weekly: usage.weeklyFraction,
-                            session: usage.sessionFraction,
-                            outerWidth: 7,
-                            innerWidth: 4,
-                            innerInset: 11
-                        )
-                        .foregroundStyle(usage.needsAttention ? Color.orange : usage.provider.accentColor)
-                        .frame(maxWidth: .infinity, maxHeight: 88)
-                    }
-                    Text(usage.provenanceLine(at: entry.date))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    if usage.freshness != .incompatible, usage.windowEnded(at: entry.date) {
-                        Text("Window ended")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } else {
-                empty
-            }
-        }
-    }
-
-    private var medium: some View {
-        Group {
-            if providers.isEmpty {
-                empty
-            } else {
-                let shown = providers.sorted { ($0.observedAt ?? .distantPast) > ($1.observedAt ?? .distantPast) }
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(shown.prefix(3))) { usage in
-                        HStack(spacing: 8) {
-                            brand(usage, size: 16)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(rowTitle(usage))
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Text(usage.provenanceLine(at: entry.date))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 4)
-                            meterColumn(usage)
-                        }
-                    }
-                    Text("Latest imported reading")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
     }
 
     private var circular: some View {
@@ -220,49 +138,6 @@ struct IOSQuotaWidgetView: View {
                 Text("Open Status")
             }
         }
-    }
-
-    private var empty: some View {
-        Text("Open Status on this iPhone. This widget does not collect usage.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-    }
-
-    private func brand(_ usage: SharedProviderUsage, size: CGFloat) -> some View {
-        Image(usage.provider.assetIcon)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .foregroundStyle(usage.provider.accentColor)
-            .accessibilityHidden(true)
-    }
-
-    private func rowTitle(_ usage: SharedProviderUsage) -> String {
-        if let account = usage.accountCaption {
-            return "\(usage.provider.displayName) · \(account)"
-        }
-        return usage.provider.displayName
-    }
-
-    private func meterColumn(_ usage: SharedProviderUsage) -> some View {
-        VStack(alignment: .trailing, spacing: 1) {
-            if usage.freshness == .incompatible {
-                Text("Update")
-                    .foregroundStyle(.secondary)
-            } else {
-                if let weekly = usage.meter(weekly: true) {
-                    Text("W \(usage.percentLabel(weekly.fraction))")
-                }
-                if let session = usage.meter(weekly: false) {
-                    Text("S \(usage.percentLabel(session.fraction))")
-                }
-                if usage.meter(weekly: true) == nil, usage.meter(weekly: false) == nil {
-                    Text("—")
-                }
-            }
-        }
-        .font(.caption.monospacedDigit())
     }
 
     private func meterSummary(_ usage: SharedProviderUsage) -> String {
