@@ -56,6 +56,10 @@ shows the latest imported reading and how old that observation is.
 - The iOS app and widget use the **statusIOS** scheme and require **iOS 27.0+**.
   A device build also needs the App Group `group.dev.chr33s.status`, push, and
   the `iCloud.dev.chr33s.status` container on that App ID.
+- The macOS and iOS apps share the bundle ID `dev.chr33s.status` so they ship
+  as one App Store record (Universal Purchase). Each platform is archived and
+  uploaded separately from its own scheme. Their widgets keep distinct IDs:
+  `dev.chr33s.status.statusWidget` (macOS) and `dev.chr33s.status.iosWidget` (iOS).
 
 ## Build & run
 
