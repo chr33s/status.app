@@ -104,7 +104,9 @@ final class QuotaPublication {
     typealias Sink = @MainActor (SharedUsagePayload) -> Void
 
     /// Writes the App Group JSON and reloads the widget timelines.
-    static let widgetSink: Sink = { payload in
+    /// `nonisolated` so it can be a default argument; the closure itself still
+    /// runs on the main actor.
+    nonisolated static let widgetSink: Sink = { payload in
         SharedUsage.write(payload)
         WidgetCenter.shared.reloadTimelines(ofKind: SharedUsage.widgetKind)
     }

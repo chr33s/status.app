@@ -42,8 +42,10 @@ final class UsageStore {
     /// Observed sync availability from the repository.
     private(set) var syncAvailability: SyncAvailability = .off
 
+    /// `settings` defaults to `AppSettings.shared`, resolved here because a
+    /// default argument can't read main-actor state.
     init(
-        settings: AppSettings = .shared,
+        settings: AppSettings? = nil,
         loadCredential: @escaping (Provider) async throws -> Credential? = { try await LocalCredentials.credential(for: $0) },
         fetchUsage: @escaping (Provider, Credential) async throws -> UsageSnapshot = {
             try await ProviderFactory.make($0).fetch(ProviderRequest(credential: $1))
@@ -52,6 +54,7 @@ final class UsageStore {
         storeOpenError: String? = nil,
         widgetSink: @escaping QuotaPublication.Sink = QuotaPublication.widgetSink
     ) {
+        let settings = settings ?? .shared
         self.settings = settings
         self.loadCredential = loadCredential
         self.fetchUsage = fetchUsage
@@ -72,7 +75,8 @@ final class UsageStore {
     /// The store the running app uses: opens the on-disk quota store and publishes
     /// what it holds. Every dependency is passed in, so nothing here or in
     /// `QuotaRepository` checks whether it is running under a test.
-    static func live(settings: AppSettings = .shared) -> UsageStore {
+    static func live(settings: AppSettings? = nil) -> UsageStore {
+        let settings = settings ?? .shared
         do {
             let repository = try QuotaRepository(
                 storeURL: QuotaRepository.productionURL(),

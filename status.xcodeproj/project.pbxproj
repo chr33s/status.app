@@ -7,10 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B10000000000000000000011 /* statusIOSWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* statusIOSWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DD5D17CC306121B500EB70BA /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DD5D17CB306121B500EB70BA /* WidgetKit.framework */; };
 		DD5D17CE306121B500EB70BA /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DD5D17CD306121B500EB70BA /* SwiftUI.framework */; };
 		DD5D17D9306121B600EB70BA /* statusWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DD5D17C9306121B500EB70BA /* statusWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		B10000000000000000000011 /* statusIOSWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* statusIOSWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -21,13 +21,6 @@
 			remoteGlobalIDString = 1A0000000000000000000005;
 			remoteInfo = status;
 		};
-		DD5D17D7306121B600EB70BA /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 1A0000000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = DD5D17C8306121B500EB70BA;
-			remoteInfo = statusWidgetExtension;
-		};
 		A10000000000000000000013 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 1A0000000000000000000001 /* Project object */;
@@ -35,20 +28,16 @@
 			remoteGlobalIDString = B10000000000000000000005;
 			remoteInfo = statusIOSWidget;
 		};
+		DD5D17D7306121B600EB70BA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DD5D17C8306121B500EB70BA;
+			remoteInfo = statusWidgetExtension;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		DD5D17DA306121B600EB70BA /* Embed Foundation Extensions */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 13;
-			files = (
-				DD5D17D9306121B600EB70BA /* statusWidgetExtension.appex in Embed Foundation Extensions */,
-			);
-			name = "Embed Foundation Extensions";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A10000000000000000000011 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -56,6 +45,17 @@
 			dstSubfolderSpec = 13;
 			files = (
 				B10000000000000000000011 /* statusIOSWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD5D17DA306121B600EB70BA /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DD5D17D9306121B600EB70BA /* statusWidgetExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -74,6 +74,20 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A10000000000000000000010 /* Exceptions for "statusIOS" folder in "statusIOS" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A10000000000000000000005 /* statusIOS */;
+		};
+		B10000000000000000000010 /* Exceptions for "statusIOSWidget" folder in "statusIOSWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B10000000000000000000005 /* statusIOSWidget */;
+		};
 		DD5D17DD306121B600EB70BA /* Exceptions for "statusWidget" folder in "statusWidgetExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -88,22 +102,6 @@
 			);
 			target = 1A0000000000000000000005 /* status */;
 		};
-		A10000000000000000000010 /* Exceptions for "statusIOS" folder in "statusIOS" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				Info.plist,
-				statusIOS.entitlements,
-			);
-			target = A10000000000000000000005 /* statusIOS */;
-		};
-		B10000000000000000000010 /* Exceptions for "statusIOSWidget" folder in "statusIOSWidget" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				Info.plist,
-				statusIOSWidget.entitlements,
-			);
-			target = B10000000000000000000005 /* statusIOSWidget */;
-		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -115,17 +113,24 @@
 			path = status;
 			sourceTree = "<group>";
 		};
+		5A0000000000000000000001 /* Shared/Core */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared/Core;
+			sourceTree = "<group>";
+		};
+		5A0000000000000000000002 /* Shared/Sync */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared/Sync;
+			sourceTree = "<group>";
+		};
+		5A0000000000000000000003 /* Shared/Widget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Shared/Widget;
+			sourceTree = "<group>";
+		};
 		7E57000000000000000000A3 /* statusTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = statusTests;
-			sourceTree = "<group>";
-		};
-		DD5D17CF306121B500EB70BA /* statusWidget */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				DD5D17DD306121B600EB70BA /* Exceptions for "statusWidget" folder in "statusWidgetExtension" target */,
-			);
-			path = statusWidget;
 			sourceTree = "<group>";
 		};
 		A1000000000000000000000F /* statusIOS */ = {
@@ -144,19 +149,12 @@
 			path = statusIOSWidget;
 			sourceTree = "<group>";
 		};
-		5A0000000000000000000001 /* Core */ = {
+		DD5D17CF306121B500EB70BA /* statusWidget */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Shared/Core;
-			sourceTree = "<group>";
-		};
-		5A0000000000000000000002 /* Sync */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Shared/Sync;
-			sourceTree = "<group>";
-		};
-		5A0000000000000000000003 /* Widget */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = Shared/Widget;
+			exceptions = (
+				DD5D17DD306121B600EB70BA /* Exceptions for "statusWidget" folder in "statusWidgetExtension" target */,
+			);
+			path = statusWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -176,15 +174,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		DD5D17C6306121B500EB70BA /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				DD5D17CE306121B500EB70BA /* SwiftUI.framework in Frameworks */,
-				DD5D17CC306121B500EB70BA /* WidgetKit.framework in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A1000000000000000000000D /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -199,6 +188,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DD5D17C6306121B500EB70BA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DD5D17CE306121B500EB70BA /* SwiftUI.framework in Frameworks */,
+				DD5D17CC306121B500EB70BA /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -206,9 +204,9 @@
 			isa = PBXGroup;
 			children = (
 				DD5D17E1306122CB00EB70BA /* statusWidgetExtension.entitlements */,
-				5A0000000000000000000001 /* Core */,
-				5A0000000000000000000002 /* Sync */,
-				5A0000000000000000000003 /* Widget */,
+				5A0000000000000000000001 /* Shared/Core */,
+				5A0000000000000000000002 /* Shared/Sync */,
+				5A0000000000000000000003 /* Shared/Widget */,
 				1A000000000000000000000F /* status */,
 				DD5D17CF306121B500EB70BA /* statusWidget */,
 				A1000000000000000000000F /* statusIOS */,
@@ -259,8 +257,8 @@
 			);
 			fileSystemSynchronizedGroups = (
 				1A000000000000000000000F /* status */,
-				5A0000000000000000000001 /* Core */,
-				5A0000000000000000000002 /* Sync */,
+				5A0000000000000000000001 /* Shared/Core */,
+				5A0000000000000000000002 /* Shared/Sync */,
 			);
 			name = status;
 			productName = status;
@@ -288,30 +286,6 @@
 			productReference = 7E57000000000000000000A2 /* statusTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
-		DD5D17C8306121B500EB70BA /* statusWidgetExtension */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = DD5D17DE306121B600EB70BA /* Build configuration list for PBXNativeTarget "statusWidgetExtension" */;
-			buildPhases = (
-				DD5D17C5306121B500EB70BA /* Sources */,
-				DD5D17C6306121B500EB70BA /* Frameworks */,
-				DD5D17C7306121B500EB70BA /* Resources */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			fileSystemSynchronizedGroups = (
-				DD5D17CF306121B500EB70BA /* statusWidget */,
-				5A0000000000000000000001 /* Core */,
-				5A0000000000000000000003 /* Widget */,
-			);
-			name = statusWidgetExtension;
-			packageProductDependencies = (
-			);
-			productName = statusWidgetExtension;
-			productReference = DD5D17C9306121B500EB70BA /* statusWidgetExtension.appex */;
-			productType = "com.apple.product-type.app-extension";
-		};
 		A10000000000000000000005 /* statusIOS */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A10000000000000000000006 /* Build configuration list for PBXNativeTarget "statusIOS" */;
@@ -327,9 +301,9 @@
 				A10000000000000000000012 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				5A0000000000000000000001 /* Shared/Core */,
+				5A0000000000000000000002 /* Shared/Sync */,
 				A1000000000000000000000F /* statusIOS */,
-				5A0000000000000000000001 /* Core */,
-				5A0000000000000000000002 /* Sync */,
 			);
 			name = statusIOS;
 			productName = statusIOS;
@@ -349,13 +323,37 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
+				5A0000000000000000000001 /* Shared/Core */,
+				5A0000000000000000000003 /* Shared/Widget */,
 				B1000000000000000000000F /* statusIOSWidget */,
-				5A0000000000000000000001 /* Core */,
-				5A0000000000000000000003 /* Widget */,
 			);
 			name = statusIOSWidget;
 			productName = statusIOSWidget;
 			productReference = B10000000000000000000004 /* statusIOSWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		DD5D17C8306121B500EB70BA /* statusWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DD5D17DE306121B600EB70BA /* Build configuration list for PBXNativeTarget "statusWidgetExtension" */;
+			buildPhases = (
+				DD5D17C5306121B500EB70BA /* Sources */,
+				DD5D17C6306121B500EB70BA /* Frameworks */,
+				DD5D17C7306121B500EB70BA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5A0000000000000000000001 /* Shared/Core */,
+				5A0000000000000000000003 /* Shared/Widget */,
+				DD5D17CF306121B500EB70BA /* statusWidget */,
+			);
+			name = statusWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = statusWidgetExtension;
+			productReference = DD5D17C9306121B500EB70BA /* statusWidgetExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -375,13 +373,13 @@
 						CreatedOnToolsVersion = 27.0;
 						TestTargetID = 1A0000000000000000000005;
 					};
-					DD5D17C8306121B500EB70BA = {
-						CreatedOnToolsVersion = 27.0;
-					};
 					A10000000000000000000005 = {
 						CreatedOnToolsVersion = 27.0;
 					};
 					B10000000000000000000005 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					DD5D17C8306121B500EB70BA = {
 						CreatedOnToolsVersion = 27.0;
 					};
 				};
@@ -424,13 +422,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		DD5D17C7306121B500EB70BA /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A1000000000000000000000E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -439,6 +430,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B1000000000000000000000E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD5D17C7306121B500EB70BA /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -462,13 +460,6 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		DD5D17C5306121B500EB70BA /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		A1000000000000000000000C /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -483,6 +474,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DD5D17C5306121B500EB70BA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -491,15 +489,15 @@
 			target = 1A0000000000000000000005 /* status */;
 			targetProxy = 7E57000000000000000000A1 /* PBXContainerItemProxy */;
 		};
-		DD5D17D8306121B600EB70BA /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = DD5D17C8306121B500EB70BA /* statusWidgetExtension */;
-			targetProxy = DD5D17D7306121B600EB70BA /* PBXContainerItemProxy */;
-		};
 		A10000000000000000000012 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = B10000000000000000000005 /* statusIOSWidget */;
 			targetProxy = A10000000000000000000013 /* PBXContainerItemProxy */;
+		};
+		DD5D17D8306121B600EB70BA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DD5D17C8306121B500EB70BA /* statusWidgetExtension */;
+			targetProxy = DD5D17D7306121B600EB70BA /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -514,6 +512,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 22;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = YES;
@@ -557,6 +556,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 22;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_DEBUG_DYLIB = YES;
@@ -750,6 +750,134 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = statusIOS/statusIOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = statusIOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Status;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = statusIOS/statusIOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = statusIOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Status;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B10000000000000000000007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = statusIOSWidget/statusIOSWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = statusIOSWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Status;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B10000000000000000000008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = statusIOSWidget/statusIOSWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 9;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = statusIOSWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Status;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		DD5D17DB306121B600EB70BA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -760,7 +888,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 22;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -806,7 +934,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 22;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -842,134 +970,6 @@
 			};
 			name = Release;
 		};
-		A10000000000000000000007 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = statusIOS/statusIOS.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = statusIOS/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Status;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		A10000000000000000000008 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = statusIOS/statusIOS.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = statusIOS/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Status;
-				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
-		B10000000000000000000007 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
-				CODE_SIGN_ENTITLEMENTS = statusIOSWidget/statusIOSWidget.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = statusIOSWidget/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Status;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios.widget;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Debug;
-		};
-		B10000000000000000000008 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
-				CODE_SIGN_ENTITLEMENTS = statusIOSWidget/statusIOSWidget.entitlements;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = statusIOSWidget/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Status;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = dev.chr33s.status.ios.widget;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1000,15 +1000,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		DD5D17DE306121B600EB70BA /* Build configuration list for PBXNativeTarget "statusWidgetExtension" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				DD5D17DB306121B600EB70BA /* Debug */,
-				DD5D17DC306121B600EB70BA /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		A10000000000000000000006 /* Build configuration list for PBXNativeTarget "statusIOS" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1023,6 +1014,15 @@
 			buildConfigurations = (
 				B10000000000000000000007 /* Debug */,
 				B10000000000000000000008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DD5D17DE306121B600EB70BA /* Build configuration list for PBXNativeTarget "statusWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD5D17DB306121B600EB70BA /* Debug */,
+				DD5D17DC306121B600EB70BA /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
