@@ -16,6 +16,15 @@ struct HTTPResult {
 /// Minimal async HTTP helper. Returns parsed JSON (as `Any`) so providers can
 /// navigate response shapes defensively without brittle Codable models.
 enum HTTPClient {
+    /// In-memory only: requests never read the cache anyway, and the shared
+    /// session's on-disk stores (URL cache, cookies, alt-svc SQLite) stalled the
+    /// first request of a launch for seconds while CFNetwork opened them.
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
     /// General request returning the body, headers, and status.
     /// - Parameter failOnError: When true (default), throws `ProviderError.http`
     ///   on non-2xx responses. Pass `false` to inspect headers / body of a
@@ -37,7 +46,7 @@ enum HTTPClient {
             request.setValue(value, forHTTPHeaderField: field)
         }
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw ProviderError.invalidResponse
         }

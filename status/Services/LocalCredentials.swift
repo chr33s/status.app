@@ -116,13 +116,14 @@ enum LocalCredentials {
     /// The current credential as stored, without any network refresh. Refresh is
     /// driven reactively by `forceRefresh` after a request returns 401.
     ///
-    /// `async` (and not actor-isolated) so the Keychain/file reads run off the
-    /// main thread when called from the `@MainActor` store.
+    /// `async` so the Keychain/file reads run off the main thread when called
+    /// from the `@MainActor` store; they run on `blockingQueue`, not the
+    /// cooperative pool.
     ///
     /// Returns nil when the CLI has no login; throws `SecurityScopedAccessError`
     /// when Status can't look because the folder isn't (or is no longer) granted.
     static func credential(for provider: Provider) async throws -> Credential? {
-        guard let loaded = try load(provider) else { return nil }
+        guard let loaded = try await blocking({ try load(provider) }) else { return nil }
         if let key = loaded.apiKey { return .apiKey(key) }
         return .oauth(accessToken: loaded.access, accountID: loaded.accountID, displayName: loaded.displayName)
     }
@@ -155,12 +156,12 @@ enum LocalCredentials {
         let failedAccess = oauthAccessToken(failed)
         switch provider {
         case .claude:
-            return rereadClaude(failedAccess: failedAccess)
+            return await blocking { rereadClaude(failedAccess: failedAccess) }
         case .codex, .grok:
             // Re-read the store (dropping any cached Keychain copy) and look
             // for a CLI-rotated token before spending our own refresh exchange.
             if provider == .codex { resetCache(for: .codex) }
-            let loaded = try? load(provider)
+            let loaded = try? await blocking { try load(provider) }
             if let loaded, loaded.apiKey == nil, !loaded.access.isEmpty, loaded.access != failedAccess {
                 return .oauth(accessToken: loaded.access, accountID: loaded.accountID, displayName: loaded.displayName)
             }
@@ -180,7 +181,7 @@ enum LocalCredentials {
                 }
                 return (keychainCache[.antigravity] as? [String: Any]).flatMap(antigravityAccessToken(_:))
             }
-            if let loaded = loadAntigravity(),
+            if let loaded = await blocking({ loadAntigravity() }),
                !loaded.access.isEmpty,
                loaded.access != failedAccess,
                loaded.access != cachedAccess {
@@ -192,7 +193,7 @@ enum LocalCredentials {
             // login` rotate the Keychain item in place — re-read it and only
             // retry if the stored token differs from the one that just 401'd.
             resetCache(for: .copilot)
-            guard let loaded = try? loadCopilot(), !loaded.access.isEmpty,
+            guard let loaded = try? await blocking({ try loadCopilot() }), !loaded.access.isEmpty,
                   loaded.access != failedAccess else { return nil }
             return .oauth(accessToken: loaded.access, accountID: loaded.accountID, displayName: loaded.displayName)
         }
@@ -217,7 +218,7 @@ enum LocalCredentials {
     }
 
     private static func refreshFromStore(_ provider: Provider) async -> Credential? {
-        guard let loaded = try? load(provider), loaded.refresh != nil,
+        guard let loaded = try? await blocking({ try load(provider) }), loaded.refresh != nil,
               let refreshed = try? await refresh(loaded),
               // An exchange that produced no new token isn't worth retrying.
               refreshed.access != loaded.access else { return nil }
@@ -241,6 +242,25 @@ enum LocalCredentials {
         var apiKey: String?
         /// Full original JSON, preserved so write-back only touches token fields.
         var raw: [String: Any]
+    }
+
+    /// Serial queue for reads that block a thread: spawning `/usr/bin/security`,
+    /// `SecItemCopyMatching` (which can wait on a consent dialog), and CLI file
+    /// reads. Running them on the cooperative pool parked one pool thread per
+    /// provider behind `keychainReadLock` for seconds at launch; here they
+    /// queue up on a single thread instead.
+    private static let blockingQueue = DispatchQueue(label: "status.credentials", qos: .userInitiated)
+
+    private static func blocking<T>(_ work: @escaping () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            blockingQueue.async { continuation.resume(with: Result { try work() }) }
+        }
+    }
+
+    private static func blocking<T>(_ work: @escaping () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            blockingQueue.async { continuation.resume(returning: work()) }
+        }
     }
 
     private static func load(_ provider: Provider) throws -> Loaded? {
