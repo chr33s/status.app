@@ -15,17 +15,21 @@ struct StatusIOSQuotaWidget: Widget {
             .accessoryRectangular,
             .accessoryInline,
         ])
+        .contentMarginsDisabled()
     }
 }
 
 struct IOSQuotaWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetContentMargins) private var contentMargins
     var entry: QuotaEntry
 
     var body: some View {
         content
+            // Margins are disabled for the ring grid; Lock Screen sizes keep the system default.
+            .padding(isHomeScreen ? EdgeInsets() : contentMargins)
             .containerBackground(for: .widget) {
-                if family == .systemSmall || family == .systemMedium {
+                if isHomeScreen {
                     ContainerRelativeShape().fill(.fill.tertiary)
                 } else {
                     Color.clear
@@ -50,6 +54,10 @@ struct IOSQuotaWidgetView: View {
                 mediumFootnote: "Latest imported reading · Status on your Mac collects usage"
             )
         }
+    }
+
+    private var isHomeScreen: Bool {
+        family == .systemSmall || family == .systemMedium
     }
 
     private var providers: [SharedProviderUsage] {

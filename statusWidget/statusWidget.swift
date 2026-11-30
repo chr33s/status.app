@@ -23,6 +23,7 @@ struct StatusQuotaWidget: Widget {
         .configurationDisplayName("AI Quotas")
         .description("Last published quota readings. The menu-bar app collects usage; this widget does not collect it while that app is not running.")
         .supportedFamilies([.systemSmall, .systemMedium])
+        .contentMarginsDisabled()
     }
 }
 

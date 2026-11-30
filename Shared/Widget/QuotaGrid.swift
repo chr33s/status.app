@@ -20,29 +20,35 @@ struct QuotaGridView: View {
                 VStack(spacing: 4) {
                     grid(payload.providers, at: entry.date)
                         .frame(maxHeight: .infinity)
-                    provenance(payload.providers, at: entry.date)
+                    if family == .systemMedium {
+                        provenance(payload.providers, at: entry.date)
+                    }
                 }
+                // Configurations disable the default content margins so the rings
+                // match the Batteries widget's tighter inset.
+                .padding(Self.gridInset)
             } else {
                 Text(emptyMessage)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+                    .padding()
             }
         }
         .widgetURL(URL(string: "status://open"))
     }
 
+    /// Outer margin and ring spacing, matching the system Batteries widget.
+    static let gridInset: CGFloat = 11
+
     /// Medium only: a locally formatted reset and the data source. The dates in the payload are absolute.
-    @ViewBuilder
     private func provenance(_ providers: [SharedProviderUsage], at now: Date) -> some View {
         let reset = providers.earliestReset(after: now)
-        VStack(spacing: 1) {
-            if family == .systemMedium {
-                if let reset {
-                    Text(Format.resetCountdown(to: reset, now: now))
-                }
-                Text(mediumFootnote)
+        return VStack(spacing: 1) {
+            if let reset {
+                Text(Format.resetCountdown(to: reset, now: now))
             }
+            Text(mediumFootnote)
         }
         .font(.system(size: 9))
         .foregroundStyle(.secondary)
@@ -57,8 +63,8 @@ struct QuotaGridView: View {
         let shown = Array(providers.prefix(slots))
 
         return LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: columns),
-            spacing: 10
+            columns: Array(repeating: GridItem(.flexible(), spacing: Self.gridInset), count: columns),
+            spacing: Self.gridInset
         ) {
             ForEach(shown) { usage in
                 QuotaRing(usage: usage, now: now)
@@ -88,8 +94,6 @@ struct QuotaRing: View {
                 weekly: isIncompatible ? nil : usage.weeklyFraction,
                 session: isIncompatible ? nil : usage.sessionFraction
             )
-            // Same 6pt stroke inset 3pt as `EmptySlot`, i.e. the old gauge size.
-            .padding(3)
             .foregroundStyle(ringColor)
 
             if isIncompatible {
@@ -147,6 +151,5 @@ private struct EmptySlot: View {
     var body: some View {
         Circle()
             .strokeBorder(Color.primary.opacity(0.08), lineWidth: 6)
-            .padding(3)
     }
 }
