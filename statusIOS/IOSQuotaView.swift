@@ -4,35 +4,32 @@ struct IOSQuotaView: View {
     @Bindable var model: IOSQuotaModel
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    if let openError = model.openError {
-                        Text(openError)
-                            .foregroundStyle(.secondary)
-                    } else if model.scopes.isEmpty {
-                        Text("No readings yet. Status on your Mac collects usage. This iPhone imports the latest observation and does not sign in to providers.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(model.scopes) { scope in
-                            ScopeRow(scope: scope)
-                        }
+        List {
+            Section {
+                if let openError = model.openError {
+                    Text(openError)
+                        .foregroundStyle(.secondary)
+                } else if model.scopes.isEmpty {
+                    Text("No readings yet. Status on your Mac collects usage. This iPhone imports the latest observation and does not sign in to providers.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.scopes) { scope in
+                        ScopeRow(scope: scope)
                     }
-                } footer: {
-                    Text("Latest available reading, with the time it was observed. A sleeping Mac cannot publish a new reading. Each percent is one stored meter.")
                 }
-
-                Section {
-                    Toggle("Import readings with iCloud", isOn: $model.syncEnabled)
-                    Text(model.statusText)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text("Import is on until you turn it off. The change applies the next time Status opens. This iPhone does not collect provider usage. Turning import off leaves readings already in iCloud in place.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            } footer: {
+                Text("Latest available reading, with the time it was observed. A sleeping Mac cannot publish a new reading. Each percent is one stored meter.")
             }
-            .navigationTitle("Status")
+
+            Section {
+                Toggle("Import readings with iCloud", isOn: $model.syncEnabled)
+                Text(model.statusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("Import is on until you turn it off. The change applies the next time Status opens. This iPhone does not collect provider usage. Turning import off leaves readings already in iCloud in place.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

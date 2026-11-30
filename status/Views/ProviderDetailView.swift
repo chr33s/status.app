@@ -60,7 +60,8 @@ struct ProviderDetailView: View {
                 storedReadings
             }
 
-            if presentation.syncStatus != SyncAvailability.off.statusText {
+            // Only surface sync when it's noteworthy — not when it's off or in its normal saved state.
+            if ![SyncAvailability.off, .savedLocally].map(\.statusText).contains(presentation.syncStatus) {
                 Text(presentation.syncStatus)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -81,6 +82,12 @@ struct ProviderDetailView: View {
         return !presentation.readings.isEmpty && presentation.persistenceFailure == nil
     }
 
+    /// A single reading directly under the header: its origin line becomes the header subtitle.
+    private var originInHeader: Bool {
+        readingsFollowHeader && presentation.readings.count == 1
+            && presentation.readings.first?.usageSnapshot(now: Date()) != nil
+    }
+
     /// Readings from this Mac's store, including ones collected on another device.
     /// Local sign-in state above does not remove them.
     @ViewBuilder
@@ -97,9 +104,12 @@ struct ProviderDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else if let snapshot = reading.usageSnapshot(now: Date()) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(originLine(reading, includeAccount: multiple))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    // A lone reading under the header already has its origin folded into the subtitle.
+                    if !originInHeader {
+                        Text(originLine(reading, includeAccount: multiple))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     if reading.freshness == .expiredWindow {
                         Text("Quota window expired — needs refresh")
                             .font(.footnote)
@@ -124,6 +134,8 @@ struct ProviderDetailView: View {
         let primary = presentation.readings.first
         if presentation.persistenceFailure != nil {
             header(plan: snapshot.planName, subtitle: "Fetched on this Mac — showing last saved reading")
+        } else if originInHeader, let primary {
+            header(plan: primary.payload?.planName ?? snapshot.planName, subtitle: originLine(primary, includeAccount: false))
         } else if let localID = presentation.localInstallationID,
                   primary?.originInstallationID == localID {
             header(plan: snapshot.planName, subtitle: "Updated from this Mac")
@@ -136,7 +148,11 @@ struct ProviderDetailView: View {
 
     private func originLine(_ reading: ProjectedScope, includeAccount: Bool) -> String {
         var parts: [String] = []
-        parts.append(reading.originLabel.map { "From \($0)" } ?? "Saved reading")
+        if let localID = presentation.localInstallationID, reading.originInstallationID == localID {
+            parts.append("From this Mac")
+        } else {
+            parts.append(reading.originLabel.map { "From \($0)" } ?? "Saved reading")
+        }
         if includeAccount, let account = SharedProviderUsage.accountCaption(for: reading.accountScopeKey) {
             parts.append(account)
         }
