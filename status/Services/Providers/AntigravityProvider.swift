@@ -38,6 +38,11 @@ struct AntigravityProvider: UsageProviding {
     static let summaryPath = "v1internal:retrieveUserQuotaSummary"
     static let loadPath = "v1internal:loadCodeAssist"
     static let quotaPath = "v1internal:retrieveUserQuota"
+    /// The `agy` CLI's User-Agent. The daily deployment gates the summary's
+    /// Gemini group on it: a bare `antigravity` (or an `antigravity/cli/` version
+    /// below the CLI's current release, e.g. 1.0.0) gets only the Claude/GPT
+    /// group. Observed with agy 1.5.21 (Dec 2026); bump if Gemini disappears.
+    static let userAgent = "antigravity/cli/1.5.21 (aidev_client; os_type=darwin; arch=arm64; auth_method=consumer)"
 
     /// Quota-summary buckets matched by exact `bucketId`, in display order. An
     /// unknown future bucket never silently joins a pool. The 5-hour buckets
@@ -74,7 +79,7 @@ struct AntigravityProvider: UsageProviding {
                 "pluginType": "GEMINI",
             ],
         ]
-        let load = try await call(Self.loadPath, token: token, userAgent: "antigravity", body: loadBody)
+        let load = try await call(Self.loadPath, token: token, userAgent: Self.userAgent, body: loadBody)
         var snapshot = UsageSnapshot()
         snapshot.planName = load.flatMap { Self.plan(from: $0.json) } ?? displayName ?? "Antigravity"
 
@@ -85,7 +90,7 @@ struct AntigravityProvider: UsageProviding {
         snapshot.accountID = project
         let quotaBody: [String: Any] = project.map { ["project": $0] } ?? [:]
 
-        let summaries = try await callEveryBase(Self.summaryPath, token: token, userAgent: "antigravity", body: quotaBody)
+        let summaries = try await callEveryBase(Self.summaryPath, token: token, userAgent: Self.userAgent, body: quotaBody)
         if let sections = Self.summarySections(in: summaries.map(\.json), now: now) {
             // A parsed summary — even an empty one — is authoritative; the legacy
             // path would fabricate "fully used" from missing quota info.
@@ -94,14 +99,14 @@ struct AntigravityProvider: UsageProviding {
             // hosts for free-tier logins) while the legacy quota still reports
             // it, so only that missing pool is filled from the legacy call.
             if !sections.contains(where: { Self.geminiTitles.contains($0.title) }) {
-                let quota = try await call(Self.quotaPath, token: token, userAgent: "antigravity", body: quotaBody)
+                let quota = try await call(Self.quotaPath, token: token, userAgent: Self.userAgent, body: quotaBody)
                 if let gemini = quota.flatMap({ Self.geminiSupplement(in: $0.json, now: now) }) {
                     snapshot.sections.insert(gemini, at: 0)
                 }
             }
         } else {
             log.debug("no quota summary; falling back to retrieveUserQuota")
-            let quota = try await call(Self.quotaPath, token: token, userAgent: "antigravity", body: quotaBody)
+            let quota = try await call(Self.quotaPath, token: token, userAgent: Self.userAgent, body: quotaBody)
             snapshot.sections = quota.map { Self.legacySections(in: $0.json, now: now) } ?? []
         }
         log.info("loaded \(snapshot.sections.count) quota section(s)")
