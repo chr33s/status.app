@@ -19,8 +19,8 @@ struct ProviderDetailView: View {
                     message: "No \(provider.cliName) login found. \(provider.cliSignInHint)"
                 )
             case .loading:
-                header(plan: nil, subtitle: "Updating…")
-                ProgressView().controlSize(.small)
+                // Progress is shown by the Refresh row's spinner.
+                EmptyView()
             case .needsReauth(let message, let stale):
                 reauthPrompt(subtitle: "Session expired", message: message)
                 if presentation.readings.isEmpty, let stale {

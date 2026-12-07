@@ -88,7 +88,11 @@ struct MenuContentView: View {
 
     private var actionMenu: some View {
         VStack(spacing: 0) {
-            MenuRow(title: "Refresh", systemImage: "arrow.clockwise") {
+            MenuRow(
+                title: store.isRefreshing ? "Refreshing…" : "Refresh",
+                systemImage: "arrow.clockwise",
+                isBusy: store.isRefreshing
+            ) {
                 Task { await store.refreshAll(resetCache: true) }
             }
             MenuRow(title: "Usage", systemImage: "chart.bar.doc.horizontal") {
@@ -120,11 +124,12 @@ struct MenuContentView: View {
 struct MenuRow: View {
     let title: String
     let systemImage: String
+    var isBusy = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            MenuRowLabel(title: title, systemImage: systemImage)
+            MenuRowLabel(title: title, systemImage: systemImage, isBusy: isBusy)
         }
         .buttonStyle(.plain)
     }
@@ -133,11 +138,19 @@ struct MenuRow: View {
 struct MenuRowLabel: View {
     let title: String
     let systemImage: String
+    var isBusy = false
     @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 10) {
+            // The spinner overlays a hidden icon so the row keeps the icon's exact size.
             Image(systemName: systemImage)
+                .opacity(isBusy ? 0 : 1)
+                .overlay {
+                    if isBusy {
+                        ProgressView().controlSize(.mini)
+                    }
+                }
                 .frame(width: 18)
                 .foregroundStyle(.secondary)
             Text(title)
