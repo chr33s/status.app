@@ -106,8 +106,8 @@ struct AntigravityProviderTests {
     }
 
     /// Daily omits the Gemini group; production has it. The merge must show
-    /// both pools, and a bucket both report keeps its worst fraction.
-    @Test func summaryMergesDeploymentsWorstFractionWins() throws {
+    /// both pools, and a sentinel never hides a real window.
+    @Test func summaryMergesDeploymentsAcrossSentinels() throws {
         let sections = try #require(AntigravityProvider.summarySections(
             in: [JSON(Self.dailySummary), JSON(Self.productionSummary)], now: testNow
         ))
@@ -120,6 +120,30 @@ struct AntigravityProviderTests {
             in: [JSON(Self.productionSummary), JSON(sentinel)], now: testNow
         ))
         #expect(merged.first?.fraction == 1)
+        let sentinelFirst = try #require(AntigravityProvider.summarySections(
+            in: [JSON(sentinel), JSON(Self.productionSummary)], now: testNow
+        ))
+        #expect(sentinelFirst.first?.fraction == 1)
+    }
+
+    /// Observed 2026-12-09: production reported a stale Gemini weekly window
+    /// (less remaining, resetting within the hour) while daily — matching
+    /// `agy` — reported the live one. The primary deployment's window wins.
+    @Test func summaryMergePrefersPrimaryDeploymentOverStaleWindow() throws {
+        let soon = ISO8601DateFormatter().string(from: testNow.addingTimeInterval(48 * 60))
+        let later = ISO8601DateFormatter().string(from: testNow.addingTimeInterval(4 * 86_400 + 10 * 3_600))
+        let daily: [String: Any] = ["groups": [["buckets": [
+            ["bucketId": "gemini-weekly", "remainingFraction": 0.3, "resetTime": later],
+        ]]]]
+        let production: [String: Any] = ["groups": [["buckets": [
+            ["bucketId": "gemini-weekly", "remainingFraction": 0.25, "resetTime": soon],
+        ]]]]
+        let sections = try #require(AntigravityProvider.summarySections(
+            in: [JSON(daily), JSON(production)], now: testNow
+        ))
+        #expect(sections.map(\.title) == ["Weekly"])
+        #expect(abs((sections.first?.fraction ?? 0) - 0.7) < 1e-9)
+        #expect(sections.first?.trailing == "Resets in 4d 10h")
     }
 
     @Test func summaryMergeIgnoresNonSummaryBodies() {

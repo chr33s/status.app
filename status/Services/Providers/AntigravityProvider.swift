@@ -19,10 +19,10 @@ private let log = Logger(subsystem: "app.status", category: "provider.antigravit
 /// Antigravity app; shapes are isolated here. Each call tries the daily base
 /// first, then production. The two deployments disagree about the same
 /// account: production answers a "no window open" sentinel (100% remaining)
-/// for accounts metered on daily, while daily omits whole groups (e.g. the
-/// Gemini pool) for some accounts. The quota summary is therefore fetched from
-/// *both* and merged per bucket, lowest remaining fraction wins; other calls
-/// take the first success. Only a 401 is propagated so the store can refresh —
+/// or a stale, already-expiring window for accounts metered on daily, while
+/// daily omits whole groups (e.g. the Gemini pool) for some accounts. The quota
+/// summary is therefore fetched from *both* and merged per bucket, daily
+/// preferred; other calls take the first success. Only a 401 is propagated so the store can refresh —
 /// this API answers 403 "You do not have a valid license" to well-authenticated
 /// requests it merely dislikes (e.g. quota calls without `project`), which
 /// must not be surfaced as an expired session.
@@ -179,11 +179,15 @@ struct AntigravityProvider: UsageProviding {
         summarySections(in: [json], now: now)
     }
 
-    /// Merges `retrieveUserQuotaSummary` bodies from several deployments into
-    /// up to four pool sections. A bucket reported by more than one deployment
-    /// keeps its lowest remaining fraction, so a host's "no window open"
-    /// sentinel never hides real usage and a host that omits a group never
-    /// hides the group. Nil when no body is a summary (none has `groups`).
+    /// Merges `retrieveUserQuotaSummary` bodies from several deployments (in
+    /// base order, primary first) into up to four pool sections. A bucket keeps
+    /// the first deployment's report unless that report is a "no window open"
+    /// sentinel (fully remaining, no reset time), so a sentinel never hides real
+    /// usage and a host that omits a group never hides the group. Lowest
+    /// remaining does *not* win: production has been seen reporting a stale
+    /// Gemini weekly window (lower fraction, reset within the hour) while daily
+    /// — which `agy` matches — reported the live one. Nil when no body is a
+    /// summary (none has `groups`).
     static func summarySections(in responses: [JSON], now: Date = Date()) -> [UsageSection]? {
         var pooled: [String: JSON] = [:]
         var parsedAny = false
@@ -194,7 +198,7 @@ struct AntigravityProvider: UsageProviding {
             for bucket in root["groups"].array.flatMap(\.["buckets"].array) {
                 guard let id = bucket["bucketId"].string,
                       let remaining = bucket["remainingFraction"].double else { continue }
-                if let existing = pooled[id]?["remainingFraction"].double, existing <= remaining { continue }
+                if let existing = pooled[id], !isNoWindowSentinel(existing) || remaining >= 1 { continue }
                 pooled[id] = bucket
             }
         }
@@ -203,6 +207,12 @@ struct AntigravityProvider: UsageProviding {
             pooled[spec.id].map { section(title: spec.title, remaining: $0["remainingFraction"].double ?? 0,
                                           reset: $0["resetTime"].string, now: now) }
         }
+    }
+
+    /// A bucket reporting a full allowance with no reset time: no window is
+    /// open on that deployment, so another deployment's report is preferred.
+    private static func isNoWindowSentinel(_ bucket: JSON) -> Bool {
+        (bucket["remainingFraction"].double ?? 0) >= 1 && (bucket["resetTime"].string ?? "").isEmpty
     }
 
     static let geminiTitles: Set<String> = ["Session", "Weekly"]
